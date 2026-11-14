@@ -39,7 +39,6 @@ else:
 PY
 ]], [0], [[Can't open socket using method unix_socket
 Original error: [Errno 2] No such file or directory
-Additional error: None
 ]], [])
 
 AT_CLEANUP
