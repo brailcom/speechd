@@ -37,7 +37,7 @@ except speechd.SSIPCommunicationError as e:
 else:
     raise SystemExit("connected to a nonexistent socket")
 PY
-]], [0], [[Can't open socket using method unix_socket
+]], [0], [[Can't open socket using method unix_socket at /nonexistent/speechd.sock
 Original error: [Errno 2] No such file or directory
 ]], [])
 
@@ -72,7 +72,7 @@ except speechd.SSIPCommunicationError as e:
 else:
     raise SystemExit("connected to a socket that does not listen")
 PY
-]], [0], [[Can't open socket using method inet_socket
+]], [0], [[Can't open socket using method inet_socket at 127.0.0.1:PORT
 ]], [])
 
 AT_CLEANUP
