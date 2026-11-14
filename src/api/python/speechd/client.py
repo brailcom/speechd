@@ -99,9 +99,9 @@ class SSIPCommunicationError(SSIPError):
         msgs = []
         if self.description():
             msgs.append(self.description())
-        if self.original_exception:
+        if self.original_exception():
             msgs.append("Original error: " + str(self.original_exception()))
-        if self.additional_exception:
+        if self.additional_exception():
             msgs.append("Additional error: " + str(self.additional_exception()))
         return "\n".join(msgs)
 
