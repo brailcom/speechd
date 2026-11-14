@@ -47,6 +47,7 @@ AUTOTEST = $(AUTOM4TE) --language=autotest
 TESTSUITE_AT = \
 	c_api.at \
 	generic_module.at \
+	python_client.at \
 	python_module.at
 TESTSUITE = ./testsuite
 $(TESTSUITE): package.m4 testsuite.at $(TESTSUITE_AT)
