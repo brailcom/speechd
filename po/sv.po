@@ -8,8 +8,9 @@ msgstr ""
 "Project-Id-Version: speech-dispatcher 0.11.3\n"
 "Report-Msgid-Bugs-To: speechd-discuss@nongnu.org\n"
 "POT-Creation-Date: 2026-05-04 03:36+0200\n"
-"PO-Revision-Date: 2022-12-14 10:51+0000\n"
-"Last-Translator: Anders Jonsson <anders.jonsson@norsjovallen.se>\n"
+"PO-Revision-Date: 2026-11-30 08:51+0000\n"
+"Last-Translator: bittin1ddc447d824349b2 "
+"<bittin1ddc447d824349b2@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/speech-"
 "dispatcher/po/sv/>\n"
 "Language: sv\n"
@@ -17,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 4.15-dev\n"
+"X-Generator: Weblate 2026.12.dev0\n"
 
 #: src/server/options.c:63
 #, c-format
@@ -181,6 +182,8 @@ msgid ""
 "note that unless -w is given, %s does not wait for speech completion\n"
 "\n"
 msgstr ""
+"Observera att om inte -w anges, väntar %s inte på att talet ska avslutas\n"
+"\n"
 
 #: src/clients/say/options.c:69
 #, c-format
@@ -288,6 +291,8 @@ msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
 "corresponding speech through Speech Dispatcher.\n"
 msgstr ""
+"Läs text som ska läsas upp på stdin, skriv den oförändrad på stdout, och\n"
+"motsvarande tal genom Speech Dispatcher.\n"
 
 #: src/clients/say/options.c:137
 #, c-format
@@ -774,7 +779,7 @@ msgid "Collecting debugging output and your configuration information"
 msgstr "Samlar felsökningsutdata och din konfigurationsinformation"
 
 #: src/api/python/speechd_config/config.py:515
-#, fuzzy, python-format
+#, python-format
 msgid ""
 "\n"
 "Please send %s to speechd-discuss@nongnu.org with\n"
@@ -782,7 +787,7 @@ msgid ""
 "and suggest a solution."
 msgstr ""
 "\n"
-"Skicka %s till speechd@bugs.freebsoft.org med\n"
+"Vänligen skicka %s till speechd-discuss@nongnu.org med\n"
 "en kort beskrivning av vad du gjorde. Vi kommer kontakta dig inom kort\n"
 "och föreslå en lösning."
 
