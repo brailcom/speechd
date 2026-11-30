@@ -21,6 +21,9 @@
 #ifndef __SPD_AUDIO_PLUGIN_H
 #define __SPD_AUDIO_PLUGIN_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #define SPD_AUDIO_PLUGIN_ENTRY_STR "spd_audio_plugin_get"
 
 /* *INDENT-OFF* */
@@ -101,6 +104,52 @@ typedef struct spd_audio_plugin {
 	   wasn't done already. */
 	int (*end)  (AudioID *id);
 } spd_audio_plugin_t;
+
+/* Helpers for audio plugins that fade the audio out on a stop instead of
+   cutting it off mid-wave, which clicks. */
+
+/* Whether spd_audio_fade_out() can fade out samples of this many bits, in
+   this byte order.
+   TODO: other sample formats, which only need their own loop in
+   spd_audio_fade_out(), and then this can return 1. */
+static inline int spd_audio_can_fade(int bits, AudioFormat format)
+{
+	const uint16_t one = 1;
+	AudioFormat native =
+	    *(const uint8_t *)&one ? SPD_AUDIO_LE : SPD_AUDIO_BE;
+
+	return bits == 16 && format == native;
+}
+
+/* The gain of the frame at position of count frames of a fade-out, going
+   smoothly from just below 1 to just above 0. */
+static inline float spd_audio_fade_out_gain(size_t position, size_t count)
+{
+	float t = (float)(position + 1) / (count + 1);
+	return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+/* Fades out count frames of interleaved samples of this many bits, in this
+   byte order, in place. Does nothing with samples that spd_audio_can_fade()
+   says it cannot fade out. */
+static inline void spd_audio_fade_out(void *samples, int bits,
+				      AudioFormat format, size_t count,
+				      unsigned channels)
+{
+	int16_t *s16 = (int16_t *) samples;
+	size_t i;
+	unsigned c;
+
+	/* TODO: other sample formats, see spd_audio_can_fade() */
+	if (!spd_audio_can_fade(bits, format))
+		return;
+	for (i = 0; i < count; i++) {
+		float gain = spd_audio_fade_out_gain(i, count);
+		for (c = 0; c < channels; c++)
+			s16[i * channels + c] =
+			    (int16_t) (s16[i * channels + c] * gain);
+	}
+}
 
 /* *INDENT-OFF* */
 #ifdef __cplusplus
