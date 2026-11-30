@@ -124,19 +124,24 @@ struct spd_pa_simple {
 	/* Whether spd_audio_fade_out() supports the sample format, see
 	   spd_audio_can_fade() */
 	int can_fade;
-	/* Set when a stop has nothing new to fade out: at the start, and
-	   after a stop, which fades out (or flushes) what is queued. Cleared
-	   by the next write. */
+	/* Set when a stop has nothing new to fade out: at the start, after a
+	   stop, which fades out (or flushes) what is queued, and after a
+	   drain that succeeded. Cleared by the next write. */
 	int fading;
 	/* Where the last fade-out ends in the stream, and how much was left
 	   before it */
 	int64_t fade_end;
 	int64_t fade_keep;
+	/* The server is draining the stream, see spd_pa_simple_server_drain() */
+	int draining;
 	/* The queue ends with silence after a fade-out, see
 	   spd_pa_simple_write() */
 	int silence_queued;
+	/* The wait for a drain after a stop is over */
+	int drain_timed_out;
 
-	/* Where the next write goes, see spd_pa_simple_write() */
+	/* Where the next write goes, see spd_pa_simple_write() and
+	   spd_pa_simple_server_drain() */
 	pa_seek_mode_t next_seek;
 	int64_t next_offset;
 	/* How much queued silence the next write replaces */
@@ -148,7 +153,8 @@ struct spd_pa_simple {
    comes the actual fade-out, for FADE_OUT_MS, and then silence, for at least
    FADE_OUT_SILENCE_MS, to make sure that the fade-out gets played. The
    silence may get overwritten by a subsequent utterance, see
-   spd_pa_simple_write(). */
+   spd_pa_simple_write(). While the server drains the stream, no silence is
+   written, see spd_pa_simple_server_drain(). */
 
 /* The most audio left as it is before the fade-out */
 #define FADE_OUT_MAX_DELAY_MS 50
@@ -157,6 +163,9 @@ struct spd_pa_simple {
 /* The least silence written after a fade-out, longer than a cycle of the
    server's graph, see spd_pa_simple_fade_out() */
 #define FADE_OUT_SILENCE_MS 100
+/* How long to wait after a stop for the server to finish the drain, see
+   spd_pa_simple_server_drain() */
+#define STOP_DRAIN_TIMEOUT_MS 200
 
 static void history_append(spd_pa_simple *p, const uint8_t *data, size_t len)
 {
@@ -513,8 +522,10 @@ unlock_and_fail:
 /* Stops what is queued on the server without a click: overwrites the part not
    played yet, from the read index the server reports, with a fade-out.
 
-   Silence follows the fade-out, at least FADE_OUT_SILENCE_MS of it:
-   pipewire-pulse does not play what is left after a
+   During a drain, the fade-out alone is written: the write index then moves to
+   its end, the server drops the rest of the queue, and the drain does not have
+   to wait for it. Otherwise, silence follows the fade-out, at least
+   FADE_OUT_SILENCE_MS of it: pipewire-pulse does not play what is left after a
    cycle of its graph when it is less than a cycle, until more comes or the
    stream is drained, so the end of the fade-out would not be played, and the
    audio would end with a click.
@@ -578,9 +589,14 @@ static int spd_pa_simple_fade_out(spd_pa_simple *p)
 	keep -= keep % p->pa_frame_size;
 	keep = MIN(keep, (size_t)queued - fade);
 
-	len = keep + fade + (size_t)p->bytes_per_s * FADE_OUT_SILENCE_MS / 1000;
-	len -= len % p->pa_frame_size;
-	len = MAX(len, (size_t)queued);
+	if (p->draining)
+		len = keep + fade;
+	else {
+		len = keep + fade
+		    + (size_t)p->bytes_per_s * FADE_OUT_SILENCE_MS / 1000;
+		len -= len % p->pa_frame_size;
+		len = MAX(len, (size_t)queued);
+	}
 	buf = pa_xmalloc0(len);
 	history_get(p, queued, buf, keep + fade);
 	/* TODO: other sample formats, see spd_audio_can_fade() */
@@ -807,6 +823,128 @@ unlock_and_fail:
 
 	pa_threaded_mainloop_unlock(p->mainloop);
 	return -1;
+}
+
+static void drain_timeout_cb(pa_mainloop_api *a, pa_time_event *e,
+			     const struct timeval *tv, void *userdata)
+{
+	spd_pa_simple *p = userdata;
+
+	p->drain_timed_out = 1;
+	pa_threaded_mainloop_signal(p->mainloop, 0);
+}
+
+/* The drain after a stop has taken too long. When the server has not even
+   read the fade-out yet, it is not playing, e.g. with its sink suspended, so
+   it is flushed, which cannot be heard then, and which keeps it from playing
+   once it plays again. When it has, it only reports the end late, and the
+   fade-out must not be flushed, as PulseAudio would then drop it from its
+   sink's buffer too. Assumes p is locked. */
+static void spd_pa_simple_drain_timed_out(spd_pa_simple *p)
+{
+	const pa_timing_info *info = spd_pa_simple_timing(p);
+	struct spd_pa_operation op = { p, 0 };
+
+	if (info && info->read_index >= p->fade_end) {
+		MSG(4, "Not waiting for the drain after a stop\n");
+		return;
+	}
+	MSG(4, "Not playing after a stop, flushing\n");
+	spd_pa_simple_wait_operation(p,
+				     pa_stream_flush(p->stream, operation_cb,
+						     &op), &op);
+}
+
+/* Waits until everything written has been played, for the end of an utterance.
+
+   Waiting for the latency to reach 0, as spd_pa_simple_drain() does, may never
+   end: a server may keep back data shorter than one of its cycles until more
+   comes, pipewire-pulse does, so the end of a short sound like a single letter
+   either waits for the next sound, or never plays. A drain request tells the
+   server that nothing more is coming, so it plays everything out.
+
+   After a drain, pipewire-pulse may have moved its read index past the end of
+   the data, by up to a cycle. The next write at the write index would then land
+   behind the read index, and the start of the next utterance would be skipped,
+   so the next write is at the read index instead.
+
+   A stop during the drain fades out what is left, and the drain is still
+   waited for: the server stays draining until its queue runs out, and should
+   that happen only after the next utterance has been written, it would skip
+   the start of it. What is left is only the fade-out, but a server that does
+   not play, e.g. with its sink suspended, would not finish the drain until it
+   plays again, or until the request times out. So after a stop, the drain is
+   waited for STOP_DRAIN_TIMEOUT_MS at most. */
+static int spd_pa_simple_server_drain(spd_pa_simple *p)
+{
+	pa_mainloop_api *api = pa_threaded_mainloop_get_api(p->mainloop);
+	pa_time_event *timeout = NULL;
+	struct spd_pa_operation drain = { p, 0 };
+	pa_usec_t deadline;
+	pa_operation *o;
+	int ret = 0;
+
+	pa_threaded_mainloop_lock(p->mainloop);
+
+	if (!p->context || !PA_CONTEXT_IS_GOOD(pa_context_get_state(p->context))
+	    || !p->stream
+	    || !PA_STREAM_IS_GOOD(pa_stream_get_state(p->stream))) {
+		pa_threaded_mainloop_unlock(p->mainloop);
+		return -1;
+	}
+
+	if (!p->playing) {
+		/* We got interrupted, flush.  */
+		spd_pa_simple_do_flush(p, NULL);
+		pa_threaded_mainloop_unlock(p->mainloop);
+		return 0;
+	}
+
+	p->drain_timed_out = 0;
+	o = pa_stream_drain(p->stream, operation_cb, &drain);
+	if (!o) {
+		pa_threaded_mainloop_unlock(p->mainloop);
+		return -1;
+	}
+	p->draining = 1;
+
+	while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
+		if (!p->playing && !timeout) {
+			spd_pa_simple_do_flush(p, NULL);
+			deadline = pa_rtclock_now()
+			    + STOP_DRAIN_TIMEOUT_MS * PA_USEC_PER_MSEC;
+			timeout = pa_context_rttime_new(p->context, deadline,
+							drain_timeout_cb, p);
+		}
+		if (p->drain_timed_out) {
+			spd_pa_simple_drain_timed_out(p);
+			pa_operation_cancel(o);
+			break;
+		}
+		pa_threaded_mainloop_wait(p->mainloop);
+		if (!p->stream
+		    || !PA_STREAM_IS_GOOD(pa_stream_get_state(p->stream))) {
+			pa_operation_cancel(o);
+			ret = -1;
+			break;
+		}
+	}
+	pa_operation_unref(o);
+	p->draining = 0;
+	if (timeout)
+		api->time_free(timeout);
+	if (ret == 0) {
+		p->next_seek = PA_SEEK_RELATIVE_ON_READ;
+		p->next_offset = 0;
+		/* Only after a drain that succeeded: when it did not, audio
+		   may be left in the queue, and a later stop has to clear it */
+		if (drain.success)
+			p->fading = 1;
+		MSG(4, "Drained\n");
+	}
+
+	pa_threaded_mainloop_unlock(p->mainloop);
+	return ret;
 }
 
 static int spd_pa_simple_flush(spd_pa_simple *p) {
@@ -1042,7 +1180,7 @@ static int pulse_feed_sync(AudioID * id, AudioTrack track)
 	if (ret)
 		return ret;
 
-	return spd_pa_simple_drain(pulse_id->pa_simple, 0, NULL);
+	return spd_pa_simple_server_drain(pulse_id->pa_simple);
 }
 
 static int pulse_feed_sync_overlap(AudioID * id, AudioTrack track)
@@ -1063,7 +1201,7 @@ static int pulse_end(AudioID * id)
 {
 	spd_pulse_id_t *pulse_id = (spd_pulse_id_t *) id;
 	if (pulse_id->pa_simple != NULL)
-		spd_pa_simple_drain(pulse_id->pa_simple, 0, NULL);
+		spd_pa_simple_server_drain(pulse_id->pa_simple);
 	return 0;
 }
 
