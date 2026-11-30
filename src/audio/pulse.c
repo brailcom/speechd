@@ -40,6 +40,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <sys/time.h>
 #include <time.h>
 #include <string.h>
@@ -101,12 +102,99 @@ struct spd_pa_simple {
 	int operation_success;
 
 	int32_t bytes_per_s;
+	size_t pa_frame_size;
+	unsigned pa_channels;
+	int pa_bits;
+	AudioFormat pa_format;
 
 	int playing;
 
 	pthread_mutex_t drain_lock;
 	pthread_cond_t drain_cond;
+
+	/* Stopping. Flushing the stream cuts the audio off mid-wave, which
+	   clicks, so instead the part not played yet is overwritten with a
+	   fade-out and silence. As it cannot be read back from the server, a
+	   copy of what was written last is kept here, in the order the server
+	   queues it. */
+	uint8_t *history;
+	size_t history_size;
+	size_t history_pos;	/* where the next byte goes */
+	size_t history_fill;
+	/* Whether spd_audio_fade_out() supports the sample format, see
+	   spd_audio_can_fade() */
+	int can_fade;
+	/* Set when a stop has nothing new to fade out: at the start, and
+	   after a stop, which fades out (or flushes) what is queued. Cleared
+	   by the next write. */
+	int fading;
+	/* Where the last fade-out ends in the stream, and how much was left
+	   before it */
+	int64_t fade_end;
+	int64_t fade_keep;
+	/* The queue ends with silence after a fade-out, see
+	   spd_pa_simple_write() */
+	int silence_queued;
+
+	/* Where the next write goes, see spd_pa_simple_write() */
+	pa_seek_mode_t next_seek;
+	int64_t next_offset;
+	/* How much queued silence the next write replaces */
+	size_t next_replaces;
 };
+
+/* On a stop, what is queued is overwritten, see spd_pa_simple_fade_out():
+   first a safety margin is left as it is, up to FADE_OUT_MAX_DELAY_MS, then
+   comes the actual fade-out, for FADE_OUT_MS, and then silence, for at least
+   FADE_OUT_SILENCE_MS, to make sure that the fade-out gets played. The
+   silence may get overwritten by a subsequent utterance, see
+   spd_pa_simple_write(). */
+
+/* The most audio left as it is before the fade-out */
+#define FADE_OUT_MAX_DELAY_MS 50
+/* How long the fade-out on a stop takes */
+#define FADE_OUT_MS 2
+/* The least silence written after a fade-out, longer than a cycle of the
+   server's graph, see spd_pa_simple_fade_out() */
+#define FADE_OUT_SILENCE_MS 100
+
+static void history_append(spd_pa_simple *p, const uint8_t *data, size_t len)
+{
+	if (len >= p->history_size) {
+		data += len - p->history_size;
+		len = p->history_size;
+	}
+	while (len > 0) {
+		size_t n = MIN(len, p->history_size - p->history_pos);
+		memcpy(p->history + p->history_pos, data, n);
+		p->history_pos = (p->history_pos + n) % p->history_size;
+		p->history_fill = MIN(p->history_fill + n, p->history_size);
+		data += n;
+		len -= n;
+	}
+}
+
+/* Copies n bytes, starting back bytes before the end of the history. */
+static void history_get(spd_pa_simple *p, size_t back, uint8_t *out, size_t n)
+{
+	size_t pos =
+	    (p->history_pos + p->history_size - back) % p->history_size;
+	while (n > 0) {
+		size_t c = MIN(n, p->history_size - pos);
+		memcpy(out, p->history + pos, c);
+		pos = (pos + c) % p->history_size;
+		out += c;
+		n -= c;
+	}
+}
+
+/* Forgets the last n bytes of the history. */
+static void history_rewind(spd_pa_simple *p, size_t n)
+{
+	p->history_pos =
+	    (p->history_pos + p->history_size - n) % p->history_size;
+	p->history_fill -= n;
+}
 
 #define CHECK_SUCCESS_GOTO(p, rerror, expression, label)			\
 	do {									\
@@ -270,7 +358,17 @@ static spd_pa_simple* spd_pa_simple_new(
 	pa_threaded_mainloop_unlock(p->mainloop);
 
 	p->playing = 0;
-	p->bytes_per_s = ss->rate * ss->channels * (ss->format == PA_SAMPLE_U8 ? 1 : 2);
+	p->bytes_per_s = pa_bytes_per_second(ss);
+	p->pa_frame_size = pa_frame_size(ss);
+	p->pa_channels = ss->channels;
+	p->pa_bits = pa_sample_size(ss) * 8;
+	p->pa_format =
+	    ss->format == PA_SAMPLE_S16BE ? SPD_AUDIO_BE : SPD_AUDIO_LE;
+	p->can_fade = spd_audio_can_fade(p->pa_bits, p->pa_format);
+	p->fading = 1;
+	/* One second, far more than the server ever queues */
+	p->history_size = p->bytes_per_s;
+	p->history = pa_xmalloc(p->history_size);
 	pthread_mutex_init(&p->drain_lock, NULL);
 	pthread_cond_init(&p->drain_cond, NULL);
 
@@ -289,6 +387,8 @@ fail:
 static void spd_pa_simple_free(spd_pa_simple *s) {
 	if (s->mainloop)
 		pa_threaded_mainloop_stop(s->mainloop);
+
+	pa_xfree(s->history);
 
 	if (s->stream)
 		pa_stream_unref(s->stream);
@@ -311,12 +411,78 @@ static void success_cb(pa_stream *s, int success, void *userdata) {
 	pa_threaded_mainloop_signal(p->mainloop, 0);
 }
 
+/* The result of an operation. Each one has its own: while a thread waits for
+   an operation, a stop from another thread may start and wait for its own. */
+struct spd_pa_operation {
+	spd_pa_simple *p;
+	int success;
+};
+
+static void operation_cb(pa_stream *s, int success, void *userdata)
+{
+	struct spd_pa_operation *op = userdata;
+
+	op->success = success;
+	pa_threaded_mainloop_signal(op->p->mainloop, 0);
+}
+
+static int spd_pa_simple_fade_out(spd_pa_simple * p);
+
+/* Waits for operation o, started with operation_cb() and op, and returns
+   whether it succeeded. Assumes p is locked. */
+static int spd_pa_simple_wait_operation(spd_pa_simple *p, pa_operation *o,
+					struct spd_pa_operation *op)
+{
+	if (!o)
+		return 0;
+	while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
+		pa_threaded_mainloop_wait(p->mainloop);
+		if (!p->stream
+		    || !PA_STREAM_IS_GOOD(pa_stream_get_state(p->stream))) {
+			pa_operation_cancel(o);
+			pa_operation_unref(o);
+			return 0;
+		}
+	}
+	pa_operation_unref(o);
+	return op->success;
+}
+
+/* Updates the timing information of the stream and returns it, or NULL.
+   Assumes p is locked. */
+static const pa_timing_info *spd_pa_simple_timing(spd_pa_simple *p)
+{
+	struct spd_pa_operation op = { p, 0 };
+	const pa_timing_info *info;
+
+	if (!spd_pa_simple_wait_operation(p,
+					  pa_stream_update_timing_info
+					  (p->stream, operation_cb, &op), &op))
+		return NULL;
+	info = pa_stream_get_timing_info(p->stream);
+	if (!info || info->write_index_corrupt || info->read_index_corrupt)
+		return NULL;
+	return info;
+}
+
 /* Assumes p is locked */
 static int spd_pa_simple_do_flush(spd_pa_simple *p, int *rerror) {
 	pa_operation *o = NULL;
 
 	p->playing = 0;
 	CHECK_DEAD_GOTO(p, rerror, unlock_and_fail);
+
+	/* A stop gets repeated until playback has ended, see
+	   speak_queue_stop_or_pause(), so there is often nothing new to stop */
+	if (p->fading)
+		return 0;
+	/* Set before stopping, not after: waiting for the server below
+	   unlocks the mainloop, and another thread stopping meanwhile must not
+	   stop the same audio a second time */
+	p->fading = 1;
+
+	if (p->can_fade && spd_pa_simple_fade_out(p) == 0)
+		return 0;
 
 	o = pa_stream_flush(p->stream, success_cb, p);
 	CHECK_SUCCESS_GOTO(p, rerror, o, unlock_and_fail);
@@ -329,6 +495,8 @@ static int spd_pa_simple_do_flush(spd_pa_simple *p, int *rerror) {
 	CHECK_SUCCESS_GOTO(p, rerror, p->operation_success, unlock_and_fail);
 
 	pa_operation_unref(o);
+	/* Nothing left to wait for */
+	p->fade_end = 0;
 
 	return 0;
 
@@ -342,12 +510,161 @@ unlock_and_fail:
 	return -1;
 }
 
+/* Stops what is queued on the server without a click: overwrites the part not
+   played yet, from the read index the server reports, with a fade-out.
+
+   Silence follows the fade-out, at least FADE_OUT_SILENCE_MS of it:
+   pipewire-pulse does not play what is left after a
+   cycle of its graph when it is less than a cycle, until more comes or the
+   stream is drained, so the end of the fade-out would not be played, and the
+   audio would end with a click.
+
+   The server reads the queue ahead of what it plays, in steps: PulseAudio
+   reads a minimum request at a time, pipewire-pulse a cycle of its graph. So
+   writing the fade-out races with the server reading: data written behind its
+   read index is skipped, and should it take its next step between reporting
+   its read index and the arrival of the fade-out, it would skip the start of
+   the fade-out, cut off the audio and click. Had it just taken a step, there
+   would be time to write the fade-out right at the read index before the next
+   one, but there is no telling, so rather than risk hitting a step, the first
+   minimum request is left as it is, and the fade-out comes after it.
+
+   Returns 0 when done, a negative value when the stream has to be flushed
+   instead. Assumes p is locked. */
+static int spd_pa_simple_fade_out(spd_pa_simple *p)
+{
+	const pa_timing_info *info;
+	const pa_buffer_attr *attr;
+	int64_t queued;
+	size_t keep, fade, len;
+	uint8_t *buf;
+	int r;
+
+	info = spd_pa_simple_timing(p);
+	if (!info)
+		return -1;
+
+	queued = info->write_index - info->read_index;
+	queued -= queued % (int64_t) p->pa_frame_size;
+	if (queued <= 0) {
+		/* everything has been played */
+		p->fade_end = 0;
+		return 0;
+	}
+	/* The history is unfortunately not long enough: we cannot fade out,
+	   because we do not remember what was written */
+	if ((size_t)queued > p->history_fill)
+		return -1;
+	/* The server is not playing the stream, e.g. it has not started it
+	   yet, waiting for its buffer to fill, or its sink is suspended. Then
+	   nothing can be heard, and a flush cannot click, whereas what is
+	   queued would otherwise wait and play before the next utterance */
+	if (!info->playing) {
+		MSG(4, "Stopped with %lld bytes queued, not playing\n",
+		    (long long)queued);
+		return -1;
+	}
+
+	fade = (size_t)p->bytes_per_s * FADE_OUT_MS / 1000;
+	fade -= fade % p->pa_frame_size;
+	fade = MIN(fade, (size_t)queued);
+
+	keep = 0;
+	attr = pa_stream_get_buffer_attr(p->stream);
+	if (attr && attr->minreq != (uint32_t)-1)
+		keep =
+		    MIN(attr->minreq,
+			(size_t)p->bytes_per_s * FADE_OUT_MAX_DELAY_MS / 1000);
+	keep -= keep % p->pa_frame_size;
+	keep = MIN(keep, (size_t)queued - fade);
+
+	len = keep + fade + (size_t)p->bytes_per_s * FADE_OUT_SILENCE_MS / 1000;
+	len -= len % p->pa_frame_size;
+	len = MAX(len, (size_t)queued);
+	buf = pa_xmalloc0(len);
+	history_get(p, queued, buf, keep + fade);
+	/* TODO: other sample formats, see spd_audio_can_fade() */
+	spd_audio_fade_out(buf + keep, p->pa_bits, p->pa_format,
+			   fade / p->pa_frame_size, p->pa_channels);
+
+	r = pa_stream_write(p->stream, buf, len, NULL, info->read_index,
+			    PA_SEEK_ABSOLUTE);
+	if (r >= 0) {
+		/* The history mirrors the server's queue, so this is now its
+		   end */
+		history_rewind(p, queued);
+		history_append(p, buf, len);
+		p->fade_end = info->read_index + keep + fade;
+		p->fade_keep = (int64_t)keep;
+		p->silence_queued = len > keep + fade;
+		MSG(4, "Stopped with %lld bytes queued, faded out %zu "
+		    "after %zu, wrote %zu\n", (long long)queued, fade, keep,
+		    len);
+	}
+	pa_xfree(buf);
+	return r;
+}
+
 static int spd_pa_simple_write(spd_pa_simple *p, const void*data, size_t length, int *rerror) {
 	pa_threaded_mainloop_lock(p->mainloop);
 
 	CHECK_DEAD_GOTO(p, rerror, unlock_and_fail);
 
 	p->playing = 1;
+
+	/* After a stop, the queue ends with silence. The next utterance
+	   replaces it rather than waiting for it to play: right after the
+	   fade-out, unless the server may read that far before the write
+	   reaches it, see spd_pa_simple_fade_out(), or from the read index,
+	   once the server has read the fade-out. */
+	if (p->silence_queued) {
+		const pa_timing_info *info = NULL;
+		int64_t from = -1;
+		int tries;
+
+		p->silence_queued = 0;
+		for (tries = 0; tries < 3 && from < 0; tries++) {
+			info = spd_pa_simple_timing(p);
+			if (!info)
+				break;
+			if (info->read_index >= p->fade_end) {
+				from = info->read_index;
+				p->next_seek = PA_SEEK_RELATIVE_ON_READ;
+			} else if (p->fade_end - info->read_index >=
+				   p->fade_keep) {
+				/* The server is far enough from the end of the
+				   fade-out: we have time margin to sneak our
+				   utterance over the queued silence */
+				from = p->fade_end;
+				p->next_seek = PA_SEEK_ABSOLUTE;
+				p->next_offset = p->fade_end;
+			} else {
+				/* About to read the end of the fade-out: wait
+				   until it has, and we will write relatively
+				   to read index, instead of trying to sneak
+				   our utterance over the queued silence. The
+				   server reads in steps, so wait for at least
+				   one */
+				int64_t ahead = MAX(p->fade_end -
+						    info->read_index,
+						    p->fade_keep);
+
+				pa_threaded_mainloop_unlock(p->mainloop);
+				g_usleep(ahead * PA_USEC_PER_SEC
+					 / p->bytes_per_s + 1000);
+				pa_threaded_mainloop_lock(p->mainloop);
+			}
+		}
+		if (from >= 0 && info->write_index > from) {
+			p->next_replaces = info->write_index - from;
+			/* The history mirrors the server's queue */
+			history_rewind(p, p->next_replaces);
+		}
+		MSG(4, "Replacing the silence after a stop %s, tried %d\n",
+		    from < 0 ? "not at all" :
+		    p->next_seek == PA_SEEK_ABSOLUTE ? "after the fade-out" :
+		    "from the read index", tries);
+	}
 
 	/* Until all the data is written or the playback gets stopped */
 	while (length > 0 && p->playing) {
@@ -356,6 +673,10 @@ static int spd_pa_simple_write(spd_pa_simple *p, const void*data, size_t length,
 
 		l = pa_stream_writable_size(p->stream);
 		CHECK_SUCCESS_GOTO(p, rerror, l != (size_t) -1, unlock_and_fail);
+		/* The server has room for what replaces the silence after a
+		   stop, but until it gets it, its requests still count the
+		   silence, and would only ask for more once it has played */
+		l = MAX(l, p->next_replaces);
 
 		if (l == 0) {
 			/* No room in the stream yet: wait for some, or for the
@@ -368,8 +689,14 @@ static int spd_pa_simple_write(spd_pa_simple *p, const void*data, size_t length,
 		if (l > length)
 			l = length;
 
-		r = pa_stream_write(p->stream, data, l, NULL, 0LL, PA_SEEK_RELATIVE);
+		r = pa_stream_write(p->stream, data, l, NULL, p->next_offset,
+				    p->next_seek);
 		CHECK_SUCCESS_GOTO(p, rerror, r >= 0, unlock_and_fail);
+		p->next_seek = PA_SEEK_RELATIVE;
+		p->next_offset = 0;
+		p->next_replaces = 0;
+		history_append(p, data, l);
+		p->fading = 0;
 
 		data = (const uint8_t*) data + l;
 		length -= l;
