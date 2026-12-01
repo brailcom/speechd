@@ -289,10 +289,10 @@ msgstr "Slå på SSML-läge (standard: av)\n"
 #, c-format
 msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-"corresponding speech through Speech Dispatcher.\n"
+"%1$scorresponding speech through Speech Dispatcher.\n"
 msgstr ""
 "Läs text som ska läsas upp på stdin, skriv den oförändrad på stdout, och\n"
-"motsvarande tal genom Speech Dispatcher.\n"
+"%1$smotsvarande tal genom Speech Dispatcher.\n"
 
 #: src/clients/say/options.c:137
 #, c-format

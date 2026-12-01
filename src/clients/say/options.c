@@ -129,7 +129,8 @@ void options_print_help(char *argv[])
 
 	printf("  -e, --pipe-mode                 ");
 	printf(_("Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-	         "corresponding speech through Speech Dispatcher.\n"));
+	         "%1$scorresponding speech through Speech Dispatcher.\n"),
+	       "                                  ");
 
 	printf("  -P, --priority                  ");
 	printf(_("Set priority of the message "));

@@ -278,10 +278,10 @@ msgstr "SSML பயன்முறையை அமைக்கவும் (இ�
 #, c-format
 msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-"corresponding speech through Speech Dispatcher.\n"
+"%1$scorresponding speech through Speech Dispatcher.\n"
 msgstr ""
 "Stdin இல் பேச வேண்டிய உரையைப் படியுங்கள், அதை மாறாமல் stdout இல் எழுதுங்கள்\n"
-" பேச்சு அனுப்பியவர் மூலம் தொடர்புடைய பேச்சு.\n"
+"%1$sபேச்சு அனுப்பியவர் மூலம் தொடர்புடைய பேச்சு.\n"
 
 #: src/clients/say/options.c:136
 #, c-format
