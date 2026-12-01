@@ -289,10 +289,10 @@ msgstr "SSML modunu aç (öntanımlı: kapalı)\n"
 #, c-format
 msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-"corresponding speech through Speech Dispatcher.\n"
+"%1$scorresponding speech through Speech Dispatcher.\n"
 msgstr ""
 "Konuşulacak metni standart girdiden oku, değiştirmeden standart\n"
-"çıktıya yaz ve Speech Dispatcher aracılığıyla konuş.\n"
+"%1$sçıktıya yaz ve Speech Dispatcher aracılığıyla konuş.\n"
 
 #: src/clients/say/options.c:137
 #, c-format

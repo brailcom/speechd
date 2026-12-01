@@ -302,7 +302,7 @@ msgstr "schaltet den SSML-Modus ein (Voreinstellung: aus).\n"
 #, c-format
 msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-"corresponding speech through Speech Dispatcher.\n"
+"%1$scorresponding speech through Speech Dispatcher.\n"
 msgstr ""
 
 #: src/clients/say/options.c:137

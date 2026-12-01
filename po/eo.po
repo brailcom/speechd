@@ -285,10 +285,10 @@ msgstr "Ŝalti reĝimon de SSML (apriore malŝaltita)\n"
 #, c-format
 msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-"corresponding speech through Speech Dispatcher.\n"
+"%1$scorresponding speech through Speech Dispatcher.\n"
 msgstr ""
 "Legi parolotan tekston el stdin, skribi ĝin al stdout senŝanĝe, kaj\n"
-"paroli ĝin per Speech Dispatcher.\n"
+"%1$sparoli ĝin per Speech Dispatcher.\n"
 
 #: src/clients/say/options.c:137
 #, c-format

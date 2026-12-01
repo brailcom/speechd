@@ -288,10 +288,10 @@ msgstr "Ativa o modo SSML (predefinição: desligado)\n"
 #, c-format
 msgid ""
 "Read text to be spoken on stdin, write it on stdout unchanged, and the\n"
-"corresponding speech through Speech Dispatcher.\n"
+"%1$scorresponding speech through Speech Dispatcher.\n"
 msgstr ""
 "Lê o texto a ser ditado em stdin, escreve-o sem alterações em stdout, e o\n"
-"texto correspondente através de Speech Dispatcher.\n"
+"%1$stexto correspondente através de Speech Dispatcher.\n"
 
 #: src/clients/say/options.c:137
 #, c-format
