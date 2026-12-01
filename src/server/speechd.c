@@ -52,6 +52,7 @@
 #include "set.h"
 #include "options.h"
 #include "server.h"
+#include "symbols.h"
 
 #include <i18n.h>
 
@@ -851,6 +852,9 @@ static void speechd_load_configuration(void)
 	/* Add the LAST option */
 	spd_options = add_config_option(spd_options, &spd_num_options, "", 0,
 					NULL, NULL, 0);
+
+	/* The configuration files list the symbol files again */
+	symbols_preprocessing_clear_files();
 
 	if (speechd_read_config_file(SpeechdOptions.conf_file, spd_options)) {
 		/* Then the fragments: the system ones, which apply even to a

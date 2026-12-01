@@ -767,6 +767,14 @@ void symbols_preprocessing_add_file(const char *name)
 	symbols_files = g_slist_append(symbols_files, g_strdup(name));
 }
 
+/* Forgets the files before the configuration is read again: otherwise every
+ * reload adds them once more and each symbol is spoken once per reload */
+void symbols_preprocessing_clear_files(void)
+{
+	g_slist_free_full(symbols_files, g_free);
+	symbols_files = NULL;
+}
+
 /*------------------ Speech symbol compilation & processing -----------------*/
 
 /* sort function sorting strings by length, longest first */
