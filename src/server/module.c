@@ -526,11 +526,6 @@ OutputModule *load_output_module(const char *mod_name, const char *mod_prog,
 	if (!module->stream_out)
 		FATAL("Can't create a stream for socket, fdopen() failed.");
 
-	/* Switch to line buffering mode */
-	ret = setvbuf(module->stream_out, NULL, _IONBF, 4096);
-	if (ret)
-		FATAL("Can't set line buffering, setvbuf failed.");
-
 	MSG(4, "Trying to initialize %s.", module->name);
 	if (output_send_data("INIT\n", module, 0) != 0) {
 		MSG(1, "ERROR: Something wrong with %s, can't initialize",
