@@ -42,6 +42,8 @@
 // for the buffer size which will be allocated on the heap, to store the samples produced by speech dispatcher and read by pipewire
 //  this buffer will be used as backing storage by a ring buffer, which will also insure that the threads are syncronised when reading from and writing to the storage area
 #define SAMPLE_BUFFER_SIZE (16 * 1024) // taken from the pipewire ringbuffer example
+// after an utterance, keep the stream running this long before pausing it, as pipewire-pulse does for speech-dispatcher's pulse streams
+#define IDLE_PAUSE_SECONDS 5
 
 // speech dispatcher backend entry point, defined in multiple configurations
 #ifdef USE_DLOPEN
@@ -110,6 +112,8 @@ typedef struct
     char *sample_buffer;           // the heap storage memory which will be backing the atomic ring buffer implementation, it's on the heap because this struct would be transfered across callback functions a lot, and such a large buffer could cause a stack overflow on some hardware architectures
     uint32_t stride;               // the amount of bytes per frame. This is in state because it's computed dynamically, according to each format specifyer
     uint32_t playback_sample_rate; // store this in here so that we can detect when spd changes the sample rate because of another module
+    struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
+    bool active;                   // whether the stream is active, only accessed with the loop lock held
     int32_t eventfd_number;        // used in on_process to signal the thread where pipewire_play is running that the ringbuffer has been drained to the point where playback either finished or is in progress, but for sure to the point where we could push more audio, because our side of the buffer at least is drained
 } module_state;
 
@@ -258,6 +262,19 @@ static const struct pw_stream_events stream_events = {
     .process = on_process,
 };
 
+// runs in the loop thread with the lock held: nothing was played for a while, so stop asking the graph for data
+// an active stream keeps the graph, and with it the device, running at the requested latency even while it only produces silence
+static void on_idle_timeout(void *userdata, uint64_t expirations)
+{
+    module_state *state = (module_state *)userdata;
+    if (state->active)
+    {
+        message(4, "no speech for %d seconds, pausing the stream", IDLE_PAUSE_SECONDS);
+        pw_stream_set_active(state->stream, false);
+        state->active = false;
+    }
+}
+
 // open a pipewire connection and initialize a non-blocking main loop
 // pars[1] contains the name of the sink
 static AudioID *pipewire_open(void **pars)
@@ -286,6 +303,13 @@ static AudioID *pipewire_open(void **pars)
     }
     // set our flag to true
     state->is_running = true;
+    // the stream starts active when it gets connected
+    state->active = true;
+    if ((state->idle_timer = pw_loop_add_timer(state->inner_loop, on_idle_timeout, state)) == NULL)
+    {
+        error("cannot create the idle timer");
+        abort();
+    }
     // set sample rate to 0, to then be able to check if this is the first time pipewire_begin has been called. We explicitly set this to 0 as a sentinel value of sorts, because we can't rely on uninitialised memory, as that's unpredictable
     state->playback_sample_rate = 0;
     message(3, "basic soundsystem initialisation completed");
@@ -400,12 +424,15 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
     uint32_t write_index, fill_quantity, room_left_in_buffer = 0, track_buffer_size;
     uint64_t dummy; // used to read from the event file descriptor. We don't use this for anything, at the moment.
     uint8_t *samples_buffer_copy = (uint8_t *)track.samples;
-    // if the stream has been deactivated because of a pipewire_stop call, we activate it
+    // if the stream has been deactivated because of a pipewire_stop call or after being idle, we activate it
     pw_thread_loop_lock(state->loop);
-    if (! state->is_running)
+    // more speech is coming, so do not pause
+    pw_loop_update_timer(state->inner_loop, state->idle_timer, NULL, NULL, false);
+    state->is_running = true;
+    if (! state->active)
     {
 	message(4, "stream is paused, starting");
-	state->is_running = true;
+	state->active = true;
 	pw_stream_set_active(state->stream, true);
     }
     pw_thread_loop_unlock(state->loop);
@@ -461,6 +488,17 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
     return 0;
 }
 
+// the utterance has been handed to the stream: pause it unless another one follows soon
+static int pipewire_end(AudioID *id)
+{
+    module_state *state = (module_state *)id;
+    struct timespec timeout = { .tv_sec = IDLE_PAUSE_SECONDS, .tv_nsec = 0 };
+    pw_thread_loop_lock(state->loop);
+    pw_loop_update_timer(state->inner_loop, state->idle_timer, &timeout, NULL, false);
+    pw_thread_loop_unlock(state->loop);
+    return 0;
+}
+
 static int pipewire_stop(AudioID *id)
 {
     module_state *state = (module_state *)id;
@@ -476,7 +514,9 @@ static int pipewire_stop(AudioID *id)
     spa_system_eventfd_write(state->inner_loop->system, state->eventfd_number, 1);
     // signal our intentions on the pipewire side
     pw_thread_loop_lock(state->loop);
+    pw_loop_update_timer(state->inner_loop, state->idle_timer, NULL, NULL, false);
     pw_stream_set_active(state->stream, false);
+    state->active = false;
     pw_thread_loop_unlock(state->loop);
     // empty the ringbuffer, to make sure we don't play garbage next time, or that we play unnecesary silence
     state->rb = SPA_RINGBUFFER_INIT();
@@ -509,6 +549,7 @@ static int pipewire_close(AudioID *id)
     // unlink and disconnect the stream
     // but make sure the loop doesn't continue to call on_process, so we lock the loop while doing this
     pw_thread_loop_lock(state->loop);
+    pw_loop_destroy_source(state->inner_loop, state->idle_timer);
     pw_stream_disconnect(state->stream);
     pw_stream_destroy(state->stream);
     pw_thread_loop_unlock(state->loop);
@@ -539,6 +580,7 @@ static spd_audio_plugin_t pipewire_exports = {
     .close = pipewire_close,
     .stop = pipewire_stop,
     .feed_sync_overlap = pipewire_feed_sync_overlap,
+    .end = pipewire_end,
     .get_playcmd = pipewire_get_play_command,
     .set_volume = pipewire_set_volume,
     .set_loglevel = pipewire_set_log_level
