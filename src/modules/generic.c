@@ -650,9 +650,8 @@ void _generic_child(TModuleDoublePipe dpipe, const size_t maxlen)
 					exit(EXIT_FAILURE);
 				} else if (pid == 0) {
 					// child, execute command
-					ret = execl("/bin/bash", "bash", "-c", command, (char *) NULL);
-					// catch missing sh
-					DBG("Missing /bin/sh? (ret=%d error=%d) %s", ret, errno, strerror(errno));
+					ret = execl(GENERIC_SHELL, GENERIC_SHELL_NAME, "-c", command, (char *) NULL);
+					DBG("Cannot execute %s (ret=%d error=%d) %s", GENERIC_SHELL, ret, errno, strerror(errno));
 					exit(EXIT_FAILURE);
 				} else {
 					int status;

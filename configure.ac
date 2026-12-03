@@ -43,6 +43,14 @@ LT_PREREQ([2.2])
 LT_INIT([dlopen])
 AC_CONFIG_SRCDIR([src/server/speechd.c])
 AC_CONFIG_HEADERS([config.h])
+
+AC_ARG_WITH([generic-shell],
+    [AS_HELP_STRING([--with-generic-shell=PATH], [shell for generic module commands (default: /bin/bash)])],
+    [AS_CASE([$withval], [/*], [generic_shell=$withval],
+        [AC_MSG_ERROR([--with-generic-shell requires an absolute path])])],
+    [generic_shell=/bin/bash])
+AC_DEFINE_UNQUOTED([GENERIC_SHELL], ["$generic_shell"], [Shell for generic module commands])
+AC_DEFINE_UNQUOTED([GENERIC_SHELL_NAME], ["${generic_shell##*/}"], [Shell name for generic module commands])
 AC_ARG_ENABLE([libs-only], [AS_HELP_STRING([--enable-libs-only], [build only the client library])], [], [enable_libs_only=no])
 AM_CONDITIONAL([LIBS_ONLY], [test "$enable_libs_only" = "yes"])
 if test "$enable_libs_only" = "yes"; then
