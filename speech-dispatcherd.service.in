@@ -15,12 +15,22 @@
 
 [Unit]
 Description=Speech-Dispatcher, common interface to speech synthesizers
+Requires=speech-dispatcherd.socket
 
 [Service]
-Type=forking
-ExecStart=@bindir@/speech-dispatcher -d -t 0
+Type=simple
+User=speech-dispatcher
+# The server keeps its pid file and logs in $XDG_RUNTIME_DIR/speech-dispatcher,
+# next to its socket; systemd gives that directory to the server's user, and
+# keeps it when the service stops, since the socket unit still listens there
+Environment=XDG_RUNTIME_DIR=%t
+RuntimeDirectory=speech-dispatcher
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=@bindir@/speech-dispatcher -s -t 0
 ExecReload=/bin/kill -HUP $MAINPID
 
 [Install]
 WantedBy=multi-user.target
 Alias=speech-dispatcher.service
+Also=speech-dispatcherd.socket

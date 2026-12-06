@@ -73,6 +73,7 @@
 /speech-dispatcher.service
 /speech-dispatcher.socket
 /speech-dispatcherd.service
+/speech-dispatcherd.socket
 /stamp-h1
 /tags
 /test-driver
