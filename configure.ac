@@ -732,16 +732,33 @@ AC_SUBST([includedir])
 AC_ARG_WITH([systemdsystemunitdir],
         AS_HELP_STRING([--with-systemdsystemunitdir=DIR], [Directory for systemd service files]),
         [], [with_systemdsystemunitdir=$($PKG_CONFIG --variable=systemdsystemunitdir systemd)])
-if test "x$with_systemdsystemunitdir" != xno; then
+# Both the system and the user units start the server through a socket,
+# which it takes from systemd only when built with libsystemd, so they
+# are installed only then
+if test -n "$have_libsystemd" -a -n "$with_systemdsystemunitdir" -a "x$with_systemdsystemunitdir" != xno ; then
+        use_libsystemd=yes
+        install_system_units=yes
         AC_SUBST([systemdsystemunitdir], [$with_systemdsystemunitdir])
 fi
-AM_CONDITIONAL(HAVE_SYSTEMD, [test -n "$with_systemdsystemunitdir" -a "x$with_systemdsystemunitdir" != xno ])
+AM_CONDITIONAL([INSTALL_SYSTEM_UNITS], [test "x$install_system_units" = "xyes"])
+AC_ARG_WITH([sysusersdir],
+        AS_HELP_STRING([--with-sysusersdir=DIR], [Directory for sysusers.d files, installed with the systemd system units; no: create the speech-dispatcher user otherwise]),
+        [], [with_sysusersdir=$($PKG_CONFIG --variable=sysusersdir systemd)])
+if test "x$install_system_units" = xyes -a -z "$with_sysusersdir" ; then
+        AC_MSG_ERROR([the systemd system units need the speech-dispatcher user: give its sysusers.d directory with --with-sysusersdir, or pass --without-systemdsystemunitdir])
+fi
+AC_SUBST([sysusersdir], [$with_sysusersdir])
+AM_CONDITIONAL([INSTALL_SYSUSERS], [test "x$install_system_units" = xyes -a "x$with_sysusersdir" != xno])
 AC_ARG_WITH([systemduserunitdir],
         AS_HELP_STRING([--with-systemduserunitdir=DIR], [Directory for systemd user service files]),
         [], [with_systemduserunitdir=$($PKG_CONFIG --variable=systemduserunitdir systemd)])
 if test -n "$have_libsystemd" -a -n "$with_systemduserunitdir" -a "x$with_systemduserunitdir" != xno ; then
         use_libsystemd=yes
+        install_user_units=yes
         AC_SUBST([systemduserunitdir], [$with_systemduserunitdir])
+fi
+AM_CONDITIONAL([INSTALL_USER_UNITS], [test "x$install_user_units" = "xyes"])
+if test "x$use_libsystemd" = xyes ; then
         AC_DEFINE([USE_LIBSYSTEMD], [1], [Used for activation via socket])
 fi
 AM_CONDITIONAL([USE_LIBSYSTEMD], [test "x$use_libsystemd" = "xyes"])
@@ -753,6 +770,7 @@ AC_CONFIG_FILES([Makefile
                  run-spd-say
                  speech-dispatcher.pc
                  speech-dispatcher.socket
+                 speech-dispatcherd.socket
                  config/Makefile
                  config/clients/Makefile
                  config/modules/Makefile

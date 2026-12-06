@@ -49,7 +49,8 @@ EXTRA_DIST = \
 	po/Makevars.in \
 	po/README \
 	speech-dispatcher.service.in \
-	speech-dispatcherd.service.in
+	speech-dispatcherd.service.in \
+	sysusers.d/speech-dispatcher.conf
 
 CLEANFILES=
 DISTCLEANFILES=
@@ -58,9 +59,15 @@ MAINTAINERCLEANFILES=configure
 
 AM_DISTCHECK_CONFIGURE_FLAGS=--without-systemdsystemunitdir --without-systemduserunitdir
 
+if INSTALL_SYSTEM_UNITS
 nodist_systemdsystemunit_DATA = \
-	speech-dispatcherd.service
-if USE_LIBSYSTEMD
+	speech-dispatcherd.service speech-dispatcherd.socket
+endif
+if INSTALL_SYSUSERS
+sysusers_DATA = \
+	sysusers.d/speech-dispatcher.conf
+endif
+if INSTALL_USER_UNITS
 nodist_systemduserunit_DATA = \
 	speech-dispatcher.service speech-dispatcher.socket
 endif

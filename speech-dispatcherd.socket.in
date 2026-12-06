@@ -1,0 +1,11 @@
+[Unit]
+Description=Speech Dispatcher System Socket
+
+[Socket]
+ListenStream=%t/@spd_socket_path@
+SocketUser=speech-dispatcher
+SocketGroup=speech-dispatcher
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target
