@@ -75,6 +75,7 @@ void generic_set_punct(SPDPunctuation punct);
 /* Fill the module_info structure with pointers to this modules functions */
 
 MOD_OPTION_1_STR(GenericExecuteSynth)
+    MOD_OPTION_1_STR(GenericStopSynth)
     MOD_OPTION_1_STR(GenericCmdDependency)
     MOD_OPTION_1_INT(GenericPortDependency)
     MOD_OPTION_1_STR(GenericSoundIconFolder)
@@ -118,6 +119,7 @@ int module_load(void)
 	INIT_SETTINGS_TABLES();
 
 	MOD_OPTION_1_STR_REG(GenericExecuteSynth, "");
+	MOD_OPTION_1_STR_REG(GenericStopSynth, "");
 	MOD_OPTION_1_STR_REG(GenericCmdDependency, "");
 	MOD_OPTION_1_INT_REG(GenericPortDependency, 0);
 	MOD_OPTION_1_STR_REG(GenericSoundIconFolder, "/usr/share/sounds/sound-icons/");
@@ -175,6 +177,7 @@ int module_init(char **status_info)
 	DBG("GenericMaxChunkLength = %d\n", GenericMaxChunkLength);
 	DBG("GenericDelimiters = %s\n", GenericDelimiters);
 	DBG("GenericExecuteSynth = %s\n", GenericExecuteSynth);
+	DBG("GenericStopSynth = %s\n", GenericStopSynth);
 	DBG("GenericCmdDependency = %s\n", GenericCmdDependency);
 	DBG("GenericPortDependency = %u\n", GenericPortDependency);
 
@@ -298,6 +301,28 @@ int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 	return 1;
 }
 
+/* Run the optional GenericStopSynth command, to stop a synthesizer which
+ * keeps speaking after its process was killed (e.g. a web service). The
+ * command is not waited for, so that a slow command can not block the module;
+ * GLib reaps it. */
+static void generic_run_stop_command(void)
+{
+	GError *error = NULL;
+	gchar *argv[] = { GENERIC_SHELL, GENERIC_SHELL_NAME, "-c", GenericStopSynth, NULL };
+
+	if (GenericStopSynth == NULL || GenericStopSynth[0] == '\0')
+		return;
+
+	DBG("generic: running stop command |%s|\n", GenericStopSynth);
+	if (!g_spawn_async(NULL, argv, NULL,
+			   G_SPAWN_FILE_AND_ARGV_ZERO | G_SPAWN_STDIN_FROM_DEV_NULL | G_SPAWN_STDOUT_TO_DEV_NULL,
+			   NULL, NULL, NULL, &error)) {
+		DBG("generic: could not run stop command: %s\n",
+		    error->message);
+		g_error_free(error);
+	}
+}
+
 int module_stop(void)
 {
 	DBG("generic: stop()\n");
@@ -305,6 +330,7 @@ int module_stop(void)
 	if (g_atomic_int_get(&generic_speaking) && generic_pid != 0) {
 		DBG("generic: stopping process group pid %d\n", generic_pid);
 		kill(-generic_pid, SIGKILL);
+		generic_run_stop_command();
 	}
 	return 0;
 }
