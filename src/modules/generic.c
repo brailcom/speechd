@@ -195,7 +195,7 @@ int module_init(char **status_info)
 	sem_unlink(name);
 
 	DBG("Generic: creating new thread for generic_speak\n");
-	generic_speaking = 0;
+	g_atomic_int_set(&generic_speaking, 0);
 	ret = spd_pthread_create(&generic_speak_thread, NULL, _generic_speak, NULL);
 	if (ret != 0) {
 		DBG("Generic: thread failed\n");
@@ -223,7 +223,7 @@ int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 
 	DBG("speak()\n");
 
-	if (generic_speaking) {
+	if (g_atomic_int_get(&generic_speaking)) {
 		DBG("Speaking when requested to write");
 		return 0;
 	}
@@ -291,7 +291,7 @@ int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 	DBG("Converted data to (%d): |%s|\n", msgtype, tmp);
 
 	/* Send semaphore signal to the speaking thread */
-	generic_speaking = 1;
+	g_atomic_int_set(&generic_speaking, 1);
 	sem_post(generic_semaphore);
 
 	DBG("Generic: leaving write() normally\n\r");
@@ -302,7 +302,7 @@ int module_stop(void)
 {
 	DBG("generic: stop()\n");
 
-	if (generic_speaking && generic_pid != 0) {
+	if (g_atomic_int_get(&generic_speaking) && generic_pid != 0) {
 		DBG("generic: stopping process group pid %d\n", generic_pid);
 		kill(-generic_pid, SIGKILL);
 	}
@@ -312,7 +312,7 @@ int module_stop(void)
 size_t module_pause(void)
 {
 	DBG("pause requested\n");
-	if (generic_speaking) {
+	if (g_atomic_int_get(&generic_speaking)) {
 		DBG("Sending request to pause to child\n");
 		generic_pause_requested = 1;
 
@@ -332,7 +332,7 @@ int module_close(void)
 {
 	DBG("generic: close()\n");
 
-	if (generic_speaking) {
+	if (g_atomic_int_get(&generic_speaking)) {
 		module_stop();
 	}
 
@@ -432,14 +432,14 @@ void *_generic_speak(void *nothing)
 				DBG("failed to run icon command: (error=%d) %s\n", errno, strerror(errno));
 			module_report_event_end();
 			free(cmd);
-			generic_speaking = 0;
+			g_atomic_int_set(&generic_speaking, 0);
 			continue;
 		}
 
 		ret = pipe(module_pipe.pc);
 		if (ret != 0) {
 			DBG("Can't create pipe pc\n");
-			generic_speaking = 0;
+			g_atomic_int_set(&generic_speaking, 0);
 			continue;
 		}
 
@@ -448,7 +448,7 @@ void *_generic_speak(void *nothing)
 			DBG("Can't create pipe cp\n");
 			close(module_pipe.pc[0]);
 			close(module_pipe.pc[1]);
-			generic_speaking = 0;
+			g_atomic_int_set(&generic_speaking, 0);
 			continue;
 		}
 
@@ -464,7 +464,7 @@ void *_generic_speak(void *nothing)
 			close(module_pipe.pc[1]);
 			close(module_pipe.cp[0]);
 			close(module_pipe.cp[1]);
-			generic_speaking = 0;
+			g_atomic_int_set(&generic_speaking, 0);
 			continue;
 
 		case 0:{
@@ -569,7 +569,7 @@ void *_generic_speak(void *nothing)
 				DBG("waitpid failed (ret=%d error=%d) %s", ret, errno, strerror(errno));
 				exit(EXIT_FAILURE);
 			}
-			generic_speaking = 0;
+			g_atomic_int_set(&generic_speaking, 0);
 
 			DBG("child terminated -: exit?:%d status:%d signal?:%d signal number:%d.\n", WIFEXITED(status), WEXITSTATUS(status), WIFSIGNALED(status), WTERMSIG(status));
 
@@ -586,7 +586,7 @@ void *_generic_speak(void *nothing)
 		}
 	}
 
-	generic_speaking = 0;
+	g_atomic_int_set(&generic_speaking, 0);
 
 	DBG("generic: speaking thread ended.......\n");
 
