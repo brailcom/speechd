@@ -973,6 +973,20 @@ GenericExecuteSynth \
 @end example
 @end defvr
 
+@defvr {Generic Module Configuration} GenericStopSynth "@var{stop_string}"
+
+@code{stop_string} is an optional command that is executed in a shell
+right after the process group of @code{GenericExecuteSynth} was killed to stop
+speaking. It is useful when the synthesizer keeps speaking after its client
+process was killed, for instance because it is a web service. The command is
+not waited for. The variables of @code{GenericExecuteSynth} are not
+substituted. By default no command is executed.
+
+@example
+GenericStopSynth "curl -s http://localhost:8080/stop"
+@end example
+@end defvr
+
 @defvr {GenericModuleConfiguration} AddVoice "@var{language}" "@var{symbolicname}" "@var{name}"
 @xref{AddVoice}.
 @end defvr

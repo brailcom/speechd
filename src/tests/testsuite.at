@@ -21,3 +21,4 @@ AT_TESTED([$PYTHON])
 
 m4_include([c_api.at])
 m4_include([python_module.at])
+m4_include([generic_module.at])

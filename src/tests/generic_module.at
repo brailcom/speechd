@@ -1,0 +1,83 @@
+# generic_module.at - generic output module tests
+#
+# This is free software; you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2, or (at your option)
+# any later version.
+#
+# This software is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+AT_BANNER([Generic module])
+
+AT_SETUP([GenericStopSynth is run on stop])
+AT_KEYWORDS([generic stop])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+AT_SKIP_IF([test ! -x "$abs_top_builddir/src/modules/sd_generic"])
+
+AT_CHECK([[PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+"$PYTHON" - "$abs_top_builddir/src/modules/sd_generic" <<'PY'
+import os
+import subprocess
+import sys
+import time
+
+module = sys.argv[1]
+marker = os.path.abspath("stop-marker")
+
+with open("generic-test.conf", "w") as f:
+    f.write('GenericDefaultCharset "utf-8"\n')
+    f.write('GenericExecuteSynth "echo \\"$DATA\\" >/dev/null; sleep 30"\n')
+    f.write('GenericStopSynth "echo stopped > %s"\n' % marker)
+    f.write('GenericLanguage "en-US" "en" "utf-8"\n')
+    f.write('AddVoice "en-US" "MALE1" "v1"\n')
+    f.write('DefaultVoice "v1"\n')
+
+p = subprocess.Popen([module, os.path.abspath("generic-test.conf")],
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                     text=True, bufsize=1)
+
+
+def send(text):
+    p.stdin.write(text)
+    p.stdin.flush()
+
+
+def expect(prefix):
+    while True:
+        line = p.stdout.readline()
+        if not line:
+            raise SystemExit("module exited while waiting for %r" % prefix)
+        if line.startswith(prefix):
+            return
+
+
+try:
+    send("INIT\n")
+    expect("299 ")
+    send("SPEAK\nhello world\n.\n")
+    expect("200 OK SPEAKING")
+    expect("701 BEGIN")
+    # Give the module time to start the synthesizer process
+    time.sleep(0.5)
+    send("STOP\n")
+    for _ in range(50):
+        if os.path.exists(marker):
+            break
+        time.sleep(0.1)
+    if not os.path.exists(marker):
+        raise SystemExit("GenericStopSynth command was not run on stop")
+finally:
+    p.kill()
+    p.wait()
+PY
+]], [0], [], [])
+
+AT_CLEANUP
