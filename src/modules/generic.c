@@ -308,13 +308,14 @@ int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 static void generic_run_stop_command(void)
 {
 	GError *error = NULL;
-	gchar *argv[] = { "/bin/bash", "-c", GenericStopSynth, NULL };
+	gchar *argv[] = { GENERIC_SHELL, GENERIC_SHELL_NAME, "-c", GenericStopSynth, NULL };
 
 	if (GenericStopSynth == NULL || GenericStopSynth[0] == '\0')
 		return;
 
 	DBG("generic: running stop command |%s|\n", GenericStopSynth);
-	if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_STDIN_FROM_DEV_NULL | G_SPAWN_STDOUT_TO_DEV_NULL,
+	if (!g_spawn_async(NULL, argv, NULL,
+			   G_SPAWN_FILE_AND_ARGV_ZERO | G_SPAWN_STDIN_FROM_DEV_NULL | G_SPAWN_STDOUT_TO_DEV_NULL,
 			   NULL, NULL, NULL, &error)) {
 		DBG("generic: could not run stop command: %s\n",
 		    error->message);
