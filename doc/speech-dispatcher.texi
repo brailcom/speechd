@@ -719,7 +719,8 @@ files along the series, before, after or among the existing dictionaries.
 Audio output method (ALSA, Pulse etc.) can be configured centrally
 from the main configuration file @code{speechd.conf}. The option
 @code{AudioOutputMethod} selects the desired audio method and further
-options labeled as @code{AudioALSA...} or @code{AudioPulse...} provide
+options labeled as @code{AudioALSA...}, @code{AudioPulse...} or
+@code{AudioPipewire...} provide
 a more detailed configuration of the given audio output method.
 
 It is possible to use a list of preferred audio output methods,

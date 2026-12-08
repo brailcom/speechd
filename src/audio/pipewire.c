@@ -42,6 +42,9 @@
 // for the buffer size which will be allocated on the heap, to store the samples produced by speech dispatcher and read by pipewire
 //  this buffer will be used as backing storage by a ring buffer, which will also insure that the threads are syncronised when reading from and writing to the storage area
 #define SAMPLE_BUFFER_SIZE (16 * 1024) // taken from the pipewire ringbuffer example
+// latency to request from the graph when AudioPipewireLatency was not passed, in milliseconds
+// pipewire rounds the period down to a power of two number of frames: 12 ms gives 512 frames at both 44.1 and 48 kHz, 10 ms would give 256
+#define DEFAULT_LATENCY_MS 12
 // after an utterance, keep the stream running this long before pausing it, as pipewire-pulse does for speech-dispatcher's pulse streams
 #define IDLE_PAUSE_SECONDS 5
 
@@ -277,9 +280,12 @@ static void on_idle_timeout(void *userdata, uint64_t expirations)
 
 // open a pipewire connection and initialize a non-blocking main loop
 // pars[1] contains the name of the sink
+// pars[6] contains the latency to request, in milliseconds (AudioPipewireLatency); 0 requests none
 static AudioID *pipewire_open(void **pars)
 {
     module_state *state = (module_state *)malloc(sizeof(module_state));
+    struct pw_properties *props;
+    int latency_ms = DEFAULT_LATENCY_MS;
     // forward all pipewire messages to log
     pw_log_set(&forward_log_interface);
     pipewire_set_log_level(3);
@@ -293,7 +299,16 @@ static AudioID *pipewire_open(void **pars)
     state->rb = SPA_RINGBUFFER_INIT();
     state->sample_buffer = malloc(SAMPLE_BUFFER_SIZE);
     // initialise the event file descriptor and the stream
-    state->stream = pw_stream_new_simple(state->inner_loop, pars[1], pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Accessibility", NULL), &stream_events, state);
+    props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Accessibility", NULL);
+    // without a latency request the graph runs at its default period, typically 1024 frames (21 ms at 48 kHz), and the longer the period, the later an utterance starts
+    if (pars[6] != NULL)
+        latency_ms = atoi(pars[6]);
+    if (latency_ms > 0)
+    {
+        pw_properties_setf(props, PW_KEY_NODE_LATENCY, "%d/1000", latency_ms);
+        message(3, "requesting a latency of %d ms", latency_ms);
+    }
+    state->stream = pw_stream_new_simple(state->inner_loop, pars[1], props, &stream_events, state);
     if (!state->stream)
 	return NULL;
     if ((state->eventfd_number = spa_system_eventfd_create(state->inner_loop->system, SPA_FD_CLOEXEC)) < 0)
