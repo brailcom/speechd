@@ -633,6 +633,19 @@ configuration file is not found, Speech Dispatcher will simply use the
 system wide configuration file (e.g. in
 <samp class="file">/etc/speech-dispatcher/speechd.conf</samp>).
 </p>
+<p>After this configuration file, Speech Dispatcher reads the files
+ending in <samp class="file">.conf</samp> in the <samp class="file">speechd.conf.d</samp> directory of the
+system wide configuration (e.g.
+<samp class="file">/etc/speech-dispatcher/speechd.conf.d/</samp>), even when the user has
+a configuration file of their own, then those of
+<samp class="file">~/.config/speech-dispatcher/speechd.conf.d/</samp>. Within each
+directory, the files are read in the byte order of their names. A
+package or the administrator can thus add settings without editing
+<samp class="file">speechd.conf</samp>. For a setting given more than once, the last one
+read wins; settings that add to a list, such as <code class="code">AddModule</code>, add
+up instead. When the configuration directory is given with
+<samp class="option">-C</samp>, only its own <samp class="file">speechd.conf.d</samp> directory is read.
+</p>
 <div class="example">
 <pre class="example-preformatted"># speech-dispatcher
 # spd-say test
@@ -1154,6 +1167,21 @@ The desired rate or speed (a float number defined in GenericRateAdd and GenericR
 <pre class="example-preformatted">GenericExecuteSynth \
 &quot;epos-say -o --language $LANGUAGE --voice $VOICE --init_f $PITCH --init_t $RATE \
 \&quot;$DATA\&quot; | sed -e s+unknown.*$++ &gt;/tmp/epos-said.wav &amp;&amp; play /tmp/epos-said.wav &gt;/dev/null&quot;
+</pre></div>
+</dd></dl>
+
+<dl class="first-defvr def-block">
+<dt class="defvr def-line" id="index-GenericStopSynth"><span class="category-def">Generic Module Configuration: </span><span><strong class="def-name">GenericStopSynth</strong> <var class="def-var-arguments">&quot;<var class="var">stop_string</var>&quot;</var><a class="copiable-link" href="#index-GenericStopSynth"> &para;</a></span></dt>
+<dd>
+<p><code class="code">stop_string</code> is an optional command that is executed in a shell
+right after the process group of <code class="code">GenericExecuteSynth</code> was killed to stop
+speaking. It is useful when the synthesizer keeps speaking after its client
+process was killed, for instance because it is a web service. The command is
+not waited for. The variables of <code class="code">GenericExecuteSynth</code> are not
+substituted. By default no command is executed.
+</p>
+<div class="example">
+<pre class="example-preformatted">GenericStopSynth &quot;curl -s http://localhost:8080/stop&quot;
 </pre></div>
 </dd></dl>
 
@@ -5519,6 +5547,7 @@ to permit their use in free software.
 <tr><td class="printindex-index-entry"><a href="#index-GenericPitchRangeMultiply"><code>GenericPitchRangeMultiply</code></a></td><td class="printindex-index-section"><a href="#Configuration-of-the-Generic-Output-Module">Configuration of the Generic Output Module</a></td></tr>
 <tr><td class="printindex-index-entry"><a href="#index-GenericRateAdd"><code>GenericRateAdd</code></a></td><td class="printindex-index-section"><a href="#Configuration-of-the-Generic-Output-Module">Configuration of the Generic Output Module</a></td></tr>
 <tr><td class="printindex-index-entry"><a href="#index-GenericRateMultiply"><code>GenericRateMultiply</code></a></td><td class="printindex-index-section"><a href="#Configuration-of-the-Generic-Output-Module">Configuration of the Generic Output Module</a></td></tr>
+<tr><td class="printindex-index-entry"><a href="#index-GenericStopSynth"><code>GenericStopSynth</code></a></td><td class="printindex-index-section"><a href="#Configuration-of-the-Generic-Output-Module">Configuration of the Generic Output Module</a></td></tr>
 <tr><td class="printindex-index-entry"><a href="#index-GPL_002c-GNU-General-Public-License">GPL, GNU General Public License</a></td><td class="printindex-index-section"><a href="#GNU-General-Public-License">GNU General Public License</a></td></tr>
 <tr><td colspan="2"><hr></td></tr>
 <tr><th class="index-letter-header-printindex cp-letter-header-printindex" colspan="2" id="Index-of-Concepts_cp_letter-I">I</th></tr>
