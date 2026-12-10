@@ -45,8 +45,8 @@
 // latency to request from the graph when AudioPipewireLatency was not passed, in milliseconds
 // pipewire rounds the period down to a power of two number of frames: 12 ms gives 512 frames at both 44.1 and 48 kHz, 10 ms would give 256
 #define DEFAULT_LATENCY_MS 12
-// after an utterance, keep the stream running this long before pausing it, as pipewire-pulse does for speech-dispatcher's pulse streams
-#define IDLE_PAUSE_SECONDS 5
+// after an utterance, keep the stream running this long before pausing it when AudioPipewireIdleTimeout was not passed, as pipewire-pulse does for speech-dispatcher's pulse streams
+#define DEFAULT_IDLE_TIMEOUT_SECONDS 5
 
 // speech dispatcher backend entry point, defined in multiple configurations
 #ifdef USE_DLOPEN
@@ -115,7 +115,8 @@ typedef struct
     char *sample_buffer;           // the heap storage memory which will be backing the atomic ring buffer implementation, it's on the heap because this struct would be transfered across callback functions a lot, and such a large buffer could cause a stack overflow on some hardware architectures
     uint32_t stride;               // the amount of bytes per frame. This is in state because it's computed dynamically, according to each format specifyer
     uint32_t playback_sample_rate; // store this in here so that we can detect when spd changes the sample rate because of another module
-    struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
+    struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for idle_timeout seconds
+    int idle_timeout;              // in seconds, 0 does not pause the stream after an utterance
     bool active;                   // whether the stream is active, only accessed with the loop lock held
     int32_t eventfd_number;        // used in on_process to signal the thread where pipewire_play is running that the ringbuffer has been drained to the point where playback either finished or is in progress, but for sure to the point where we could push more audio, because our side of the buffer at least is drained
 } module_state;
@@ -272,7 +273,7 @@ static void on_idle_timeout(void *userdata, uint64_t expirations)
     module_state *state = (module_state *)userdata;
     if (state->active)
     {
-        message(4, "no speech for %d seconds, pausing the stream", IDLE_PAUSE_SECONDS);
+        message(4, "no speech for %d seconds, pausing the stream", state->idle_timeout);
         pw_stream_set_active(state->stream, false);
         state->active = false;
     }
@@ -281,6 +282,7 @@ static void on_idle_timeout(void *userdata, uint64_t expirations)
 // open a pipewire connection and initialize a non-blocking main loop
 // pars[1] contains the name of the sink
 // pars[6] contains the latency to request, in milliseconds (AudioPipewireLatency); 0 requests none
+// pars[7] contains the time without speech after an utterance after which the stream is paused, in seconds (AudioPipewireIdleTimeout); 0 does not pause it
 static AudioID *pipewire_open(void **pars)
 {
     module_state *state = (module_state *)malloc(sizeof(module_state));
@@ -320,6 +322,9 @@ static AudioID *pipewire_open(void **pars)
     state->is_running = true;
     // the stream starts active when it gets connected
     state->active = true;
+    state->idle_timeout = DEFAULT_IDLE_TIMEOUT_SECONDS;
+    if (pars[7] != NULL)
+        state->idle_timeout = atoi(pars[7]);
     if ((state->idle_timer = pw_loop_add_timer(state->inner_loop, on_idle_timeout, state)) == NULL)
     {
         error("cannot create the idle timer");
@@ -507,7 +512,10 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
 static int pipewire_end(AudioID *id)
 {
     module_state *state = (module_state *)id;
-    struct timespec timeout = { .tv_sec = IDLE_PAUSE_SECONDS, .tv_nsec = 0 };
+    struct timespec timeout = { .tv_sec = state->idle_timeout, .tv_nsec = 0 };
+    // 0 does not pause the stream after an utterance, pipewire_stop still does
+    if (state->idle_timeout <= 0)
+        return 0;
     pw_thread_loop_lock(state->loop);
     pw_loop_update_timer(state->inner_loop, state->idle_timer, &timeout, NULL, false);
     pw_thread_loop_unlock(state->loop);

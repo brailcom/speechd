@@ -85,6 +85,7 @@ typedef struct {
 	char *audio_pulse_device;
 	int audio_pulse_min_length;
 	int audio_pipewire_latency;
+	int audio_pipewire_idle_timeout;
 	int log_level;
 
 	/* TODO: Should be moved out */
