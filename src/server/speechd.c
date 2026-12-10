@@ -1334,6 +1334,7 @@ int main(int argc, char *argv[])
 	if (create_pid_file() != 0)
 		exit(1);
 
+	(void)signal(SIGPIPE, SIG_IGN);
 	speechd_init();
 
 	/* Handle socket_path 'default' */
@@ -1508,7 +1509,6 @@ int main(int argc, char *argv[])
 	g_unix_signal_add(SIGTERM, speechd_quit, (void*) (uintptr_t) QUIT_SIGTERM);
 	g_unix_signal_add(SIGHUP, speechd_reload_configuration, NULL);
 	g_unix_signal_add(SIGUSR1, speechd_reload_dead_modules, NULL);
-	(void)signal(SIGPIPE, SIG_IGN);
 
 	MSG(4, "Creating new thread for speak()");
 	ret = pthread_create(&speak_thread, NULL, speak, NULL);
