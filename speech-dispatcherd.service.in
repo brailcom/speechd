@@ -20,14 +20,18 @@ Requires=speech-dispatcherd.socket
 [Service]
 Type=simple
 User=speech-dispatcher
-# The server keeps its pid file and logs in $XDG_RUNTIME_DIR/speech-dispatcher,
-# next to its socket; systemd gives that directory to the server's user, and
-# keeps it when the service stops, since the socket unit still listens there
+# The server keeps its pid file in $XDG_RUNTIME_DIR/speech-dispatcher, next to
+# its socket; systemd gives that directory to the server's user, and keeps it
+# when the service stops, since the socket unit still listens there
 Environment=XDG_RUNTIME_DIR=%t
 RuntimeDirectory=speech-dispatcher
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes
-ExecStart=@bindir@/speech-dispatcher -s -t 0
+# Its logs go to /var/log/speech-dispatcher, which systemd gives to the
+# server's user too; they may contain the text spoken, hence the mode
+LogsDirectory=speech-dispatcher
+LogsDirectoryMode=0750
+ExecStart=@bindir@/speech-dispatcher -s -t 0 -L ${LOGS_DIRECTORY}
 ExecReload=/bin/kill -HUP $MAINPID
 
 [Install]

@@ -450,10 +450,13 @@ OutputModule *load_output_module(const char *mod_name, const char *mod_prog,
 		argv[1] = module->configfilename;
 	}
 
-	/* Open the file for child stderr (logging) redirection */
+	/* Open the file for child stderr (logging) redirection; in append
+	   mode, so that the module goes on writing at the end of the file
+	   once logrotate has truncated it (copytruncate) */
 	if (module->debugfilename != NULL) {
 		module->stderr_redirect = open(module->debugfilename,
-					       O_WRONLY | O_CREAT | O_TRUNC,
+					       O_WRONLY | O_CREAT | O_TRUNC |
+					       O_APPEND,
 					       S_IRUSR | S_IWUSR);
 		if (module->stderr_redirect == -1)
 			MSG(1,

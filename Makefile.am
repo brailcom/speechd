@@ -50,7 +50,8 @@ EXTRA_DIST = \
 	po/README \
 	speech-dispatcher.service.in \
 	speech-dispatcherd.service.in \
-	sysusers.d/speech-dispatcher.conf
+	sysusers.d/speech-dispatcher.conf \
+	logrotate.d/speech-dispatcher
 
 CLEANFILES=
 DISTCLEANFILES=
@@ -62,6 +63,9 @@ AM_DISTCHECK_CONFIGURE_FLAGS=--without-systemdsystemunitdir --without-systemduse
 if INSTALL_SYSTEM_UNITS
 nodist_systemdsystemunit_DATA = \
 	speech-dispatcherd.service speech-dispatcherd.socket
+logrotatedir = $(sysconfdir)/logrotate.d
+logrotate_DATA = \
+	logrotate.d/speech-dispatcher
 endif
 if INSTALL_SYSUSERS
 sysusers_DATA = \
