@@ -49,13 +49,14 @@ $(TESTSUITE): package.m4 testsuite.at $(TESTSUITE_AT)
 	$(AUTOTEST) -I '$(srcdir)' -o $@.tmp $@.at
 	mv $@.tmp $@
 
+# Keep sorted in byte order, as "LC_ALL=C sort" does.
 check_PROGRAMS = \
-	long_message \
 	clibrary \
 	clibrary2 \
 	clibrary3 \
-	run_test \
 	connection_recovery \
+	long_message \
+	run_test \
 	spd_cancel_long_message \
 	spd_set_notifications_all
 
