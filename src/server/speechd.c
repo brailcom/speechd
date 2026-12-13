@@ -659,12 +659,11 @@ void speechd_init()
 		    g_strdup_printf("%s/log/",
 				    SpeechdOptions.runtime_speechd_dir);
 		mkdir(SpeechdOptions.log_dir, S_IRWXU);
-		if (!SpeechdOptions.debug_destination) {
-			SpeechdOptions.debug_destination =
-			    g_strdup_printf("%s/log/debug",
-					    SpeechdOptions.runtime_speechd_dir);
-			mkdir(SpeechdOptions.debug_destination, S_IRWXU);
-		}
+	}
+	if (!SpeechdOptions.debug_destination) {
+		SpeechdOptions.debug_destination =
+		    g_build_filename(SpeechdOptions.log_dir, "debug", NULL);
+		mkdir(SpeechdOptions.debug_destination, S_IRWXU);
 	}
 
 	/* Load configuration from the config file */
