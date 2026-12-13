@@ -51,6 +51,7 @@ $(TESTSUITE): package.m4 testsuite.at $(TESTSUITE_AT)
 
 # Keep sorted in byte order, as "LC_ALL=C sort" does.
 check_PROGRAMS = \
+	addresses \
 	clibrary \
 	clibrary2 \
 	clibrary3 \
@@ -62,6 +63,9 @@ check_PROGRAMS = \
 
 long_message_SOURCES = long_message.c
 long_message_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
+
+addresses_SOURCES = addresses.c
+addresses_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
 
 clibrary_SOURCES = clibrary.c
 clibrary_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
