@@ -1350,6 +1350,11 @@ unix_socket:full/path/to/socket
 inet_socket:host_ip:port
 @end example
 
+The path of a Unix socket must not be empty; it may contain colons. The
+port of an Inet socket must be a decimal number between 1 and 65535.
+An address breaking these rules, or an Inet address with more
+parameters than host and port, is refused.
+
 Examples of valid address lines are:
 @example
 unix_socket
