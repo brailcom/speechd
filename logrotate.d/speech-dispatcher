@@ -1,0 +1,15 @@
+# Logs of the system-wide server (speech-dispatcherd.service) and of its
+# modules. They are truncated in place rather than moved, since the modules
+# keep their log open as long as they run. Debug logs, in the debug
+# subdirectory, are left out: they only exist while debugging is on, and are
+# emptied each time it is turned on.
+/var/log/speech-dispatcher/*.log {
+	su speech-dispatcher speech-dispatcher
+	daily
+	rotate 7
+	compress
+	delaycompress
+	missingok
+	notifempty
+	copytruncate
+}
