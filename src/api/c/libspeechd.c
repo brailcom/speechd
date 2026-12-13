@@ -384,6 +384,7 @@ spawn_server(const SPDConnectionAddress * address, int is_localhost,
 		*spawn_error =
 		    g_strdup_printf("Autospawn failed. Spawn error %d: %s",
 				    gerror->code, gerror->message);
+		g_error_free(gerror);
 		return 1;
 	} else {
 		if (exit_status) {
@@ -417,7 +418,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 
 	/* Autospawn related */
 	int spawn_err;
-	gchar *spawn_report;
+	gchar *spawn_report = NULL;
 	char *host_ip;
 	int is_localhost = 1;
 
@@ -534,7 +535,6 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			connection = NULL;
 			goto out;
 		}
-		g_free(spawn_report);
 	}
 
 	if (address->method == SPD_METHOD_INET_SOCKET)
@@ -597,6 +597,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	ret = spd_execute_command_wo_mutex(connection, set_client_name);
 
 out:
+	g_free(spawn_report);
 	free(usr_name);
 	free(conn_name);
 	free(set_client_name);
