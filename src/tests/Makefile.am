@@ -65,7 +65,7 @@ long_message_SOURCES = long_message.c
 long_message_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
 
 addresses_SOURCES = addresses.c
-addresses_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
+addresses_LDADD = $(c_api)/libspeechd.la $(GLIB_LIBS) $(EXTRA_SOCKET_LIBS)
 
 clibrary_SOURCES = clibrary.c
 clibrary_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
