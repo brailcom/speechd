@@ -49,8 +49,15 @@ $(TESTSUITE): package.m4 testsuite.at $(TESTSUITE_AT)
 	$(AUTOTEST) -I '$(srcdir)' -o $@.tmp $@.at
 	mv $@.tmp $@
 
-check_PROGRAMS = long_message clibrary clibrary2 clibrary3 run_test connection_recovery \
-               spd_cancel_long_message spd_set_notifications_all
+check_PROGRAMS = \
+	long_message \
+	clibrary \
+	clibrary2 \
+	clibrary3 \
+	run_test \
+	connection_recovery \
+	spd_cancel_long_message \
+	spd_set_notifications_all
 
 long_message_SOURCES = long_message.c
 long_message_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
