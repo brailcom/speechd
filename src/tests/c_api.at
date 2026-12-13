@@ -17,6 +17,11 @@
 
 AT_BANNER([C API])
 
+AT_SETUP([addresses])
+AT_KEYWORDS([addresses])
+AT_CHECK([${abs_builddir}/addresses], [0])
+AT_CLEANUP
+
 AT_SETUP([c_api])
 
 AT_KEYWORDS([clibrary])

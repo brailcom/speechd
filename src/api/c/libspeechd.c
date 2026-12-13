@@ -479,11 +479,21 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		sock_address = (struct sockaddr *)&address_inet;
 		sock_address_len = sizeof(address_inet);
 	} else if (address->method == SPD_METHOD_UNIX_SOCKET) {
+		if (strlen(address->unix_socket_name) >=
+		    sizeof(address_unix.sun_path)) {
+			*error_result =
+			    g_strdup_printf
+			    ("Error: Unix socket path longer than %zu bytes: '%s'",
+			     sizeof(address_unix.sun_path) - 1,
+			     address->unix_socket_name);
+			SPD_DBG(*error_result);
+			free(connection);
+			connection = NULL;
+			goto out;
+		}
 		/* Create the unix socket */
 		address_unix.sun_family = AF_UNIX;
-		strncpy(address_unix.sun_path, address->unix_socket_name,
-			sizeof(address_unix.sun_path));
-		address_unix.sun_path[sizeof(address_unix.sun_path) - 1] = '\0';
+		strcpy(address_unix.sun_path, address->unix_socket_name);
 		connection->socket = socket(AF_UNIX, SOCK_STREAM, 0);
 		sock_address = (struct sockaddr *)&address_unix;
 		sock_address_len = SUN_LEN(&address_unix);
