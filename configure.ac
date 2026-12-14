@@ -741,14 +741,30 @@ if test -n "$have_libsystemd" -a -n "$with_systemdsystemunitdir" -a "x$with_syst
         AC_SUBST([systemdsystemunitdir], [$with_systemdsystemunitdir])
 fi
 AM_CONDITIONAL([INSTALL_SYSTEM_UNITS], [test "x$install_system_units" = "xyes"])
+# The sysusers.d file creates the speech-dispatcher user, which the
+# system units and the logrotate file need. Given explicitly, the
+# directory is used even without systemd; by default, systemd's is used
+# only along with the system units
 AC_ARG_WITH([sysusersdir],
-        AS_HELP_STRING([--with-sysusersdir=DIR], [Directory for sysusers.d files, installed with the systemd system units; no: create the speech-dispatcher user otherwise]),
-        [], [with_sysusersdir=$($PKG_CONFIG --variable=sysusersdir systemd)])
+        AS_HELP_STRING([--with-sysusersdir=DIR], [Directory for the sysusers.d file creating the speech-dispatcher user (default: systemd's, when the systemd system units are installed); no: create the user otherwise]),
+        [], [with_sysusersdir=default])
+if test "x$with_sysusersdir" = xdefault ; then
+        if test "x$install_system_units" = xyes ; then
+                with_sysusersdir=$($PKG_CONFIG --variable=sysusersdir systemd)
+        else
+                with_sysusersdir=no
+        fi
+elif test "x$with_sysusersdir" = xyes ; then
+        with_sysusersdir=$($PKG_CONFIG --variable=sysusersdir systemd)
+        if test -z "$with_sysusersdir" ; then
+                AC_MSG_ERROR([no sysusers.d directory known: give it with --with-sysusersdir=DIR])
+        fi
+fi
 if test "x$install_system_units" = xyes -a -z "$with_sysusersdir" ; then
         AC_MSG_ERROR([the systemd system units need the speech-dispatcher user: give its sysusers.d directory with --with-sysusersdir, or pass --without-systemdsystemunitdir])
 fi
 AC_SUBST([sysusersdir], [$with_sysusersdir])
-AM_CONDITIONAL([INSTALL_SYSUSERS], [test "x$install_system_units" = xyes -a "x$with_sysusersdir" != xno])
+AM_CONDITIONAL([INSTALL_SYSUSERS], [test -n "$with_sysusersdir" -a "x$with_sysusersdir" != xno])
 AC_ARG_WITH([systemduserunitdir],
         AS_HELP_STRING([--with-systemduserunitdir=DIR], [Directory for systemd user service files]),
         [], [with_systemduserunitdir=$($PKG_CONFIG --variable=systemduserunitdir systemd)])
