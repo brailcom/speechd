@@ -63,13 +63,16 @@ AM_DISTCHECK_CONFIGURE_FLAGS=--without-systemdsystemunitdir --without-systemduse
 if INSTALL_SYSTEM_UNITS
 nodist_systemdsystemunit_DATA = \
 	speech-dispatcherd.service speech-dispatcherd.socket
-logrotatedir = $(sysconfdir)/logrotate.d
-logrotate_DATA = \
-	logrotate.d/speech-dispatcher
 endif
 if INSTALL_SYSUSERS
 sysusers_DATA = \
 	sysusers.d/speech-dispatcher.conf
+# Along with the sysusers.d file: the logrotate file rotates the logs
+# as the speech-dispatcher user, and logrotate reports an error on
+# each run if that user does not exist
+logrotatedir = $(sysconfdir)/logrotate.d
+logrotate_DATA = \
+	logrotate.d/speech-dispatcher
 endif
 if INSTALL_USER_UNITS
 nodist_systemduserunit_DATA = \
