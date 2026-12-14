@@ -90,6 +90,11 @@ static int wait_for_poll(spd_alsa_id_t * id, struct pollfd *alsa_poll_fds,
 static int alsa_log_level;
 static char const *alsa_play_cmd = "aplay";
 
+/* No-progress window after which a drain stops waiting. A long
+   drain that keeps shrinking the buffer is never cut short. See
+   alsa_drain_left(). */
+#define ALSA_DRAIN_PROGRESS_TIMEOUT_MS 500
+
 /* I/O error handler */
 static int xrun(spd_alsa_id_t * id)
 {
@@ -700,6 +705,45 @@ static int alsa_drain_left(AudioID * id, snd_pcm_uframes_t left)
 
 	int err;
 
+	/* Progress tracking, all local. Through the alsa-pulse plugin on
+	   pipewire-pulse the queued count can stop shrinking above zero
+	   (the server holds its last cycle), which would poll forever.
+	   Only a lack of progress stops the wait: a drain that keeps
+	   shrinking the buffer runs to completion however long it takes,
+	   so there is deliberately no absolute deadline here. */
+	unsigned int rate = 44100;
+	int rate_known = FALSE;
+	int64_t last_progress_us;
+	snd_pcm_sframes_t first_queued = -1, last_queued = -1;
+	int clamp_logged = FALSE;
+	int64_t progress_window_us = ALSA_DRAIN_PROGRESS_TIMEOUT_MS * 1000;
+	{
+		struct timespec ts;
+		unsigned int hw_rate = 0;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		last_progress_us = (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+		if (alsa_id->alsa_hw_params &&
+		    snd_pcm_hw_params_get_rate(alsa_id->alsa_hw_params,
+					       &hw_rate, 0) == 0 && hw_rate > 0) {
+			rate = hw_rate;
+			rate_known = TRUE;
+		}
+		/* A legitimate period can exceed the fixed progress window
+		   at low rates with large periods; scale the window to at
+		   least two periods so slow devices are not mistaken for
+		   stuck ones. */
+		if (rate_known && alsa_id->alsa_hw_params) {
+			snd_pcm_uframes_t period_frames = 0;
+			if (snd_pcm_hw_params_get_period_size(
+				alsa_id->alsa_hw_params, &period_frames, 0) == 0 &&
+			    period_frames > 0) {
+				int64_t period_us = (int64_t)period_frames * 1000000 / rate;
+				if (2 * period_us > progress_window_us)
+					progress_window_us = 2 * period_us;
+			}
+		}
+	}
+
 	MSG(4, "Draining until %lu frames left...", (unsigned long) left);
 
 	/* We want to get next "device ready" notification only after the buffer
@@ -721,62 +765,132 @@ static int alsa_drain_left(AudioID * id, snd_pcm_uframes_t left)
 		return -1;
 	}
 
-	err =
-	    wait_for_poll(alsa_id, alsa_id->alsa_poll_fds,
-			  alsa_id->alsa_fd_count, 1);
-	if (err < 0) {
-		ERR("Wait for poll() failed\n");
-		return -1;
-	} else if (err == 1) {
-		MSG(4, "Playback stopped while draining");
-
-		/* Drop the playback on the sound device (probably
-		   still in progress up till now) */
-		err = snd_pcm_drop(alsa_id->alsa_pcm);
-		if (err < 0) {
-			ERR("snd_pcm_drop() failed: %s", snd_strerror(err));
-			return -1;
-		}
-	}
-
-	/* When ALSA is going through Pulseaudio, wait_for_poll returns too
-	   early because the file descriptor is always available for writing
-	   :/ */
+	/* Poll the avail count instead of waiting for a device-ready
+	   notification: through Pulseaudio the descriptor is always
+	   writable, so notifications do not tell us the buffer drained;
+	   the queued count going down is the progress signal. */
 	while (!alsa_id->stop_requested)
 	{
 		snd_pcm_sframes_t frames;
 		snd_pcm_state_t state;
 		struct timeval tv;
 		struct timespec ts;
+		struct timespec dts;
+		int64_t now_us;
 
 		/* Poll server */
 		frames = snd_pcm_avail(alsa_id->alsa_pcm);
 		if (frames < 0) {
-			MSG(4, "Drain: Buffer clear");
+			/* -EPIPE (xrun already handled below on the next
+			   pass) also lands here when the buffer empties;
+			   anything else is a genuine avail failure. */
+			if (frames != -EPIPE) {
+				MSG(2, "Drain: snd_pcm_avail failed: %s\n",
+				    snd_strerror(frames));
+			} else {
+				MSG(4, "Drain: Buffer clear");
+			}
 			break;
 		}
 
-		MSG(5, "Drain: %lu frames left in buffer",
-			(unsigned long) alsa_id->alsa_buffer_size - frames);
-		if (alsa_id->alsa_buffer_size - frames <= left) {
+		clock_gettime(CLOCK_MONOTONIC, &dts);
+		now_us = (int64_t)dts.tv_sec * 1000000 + dts.tv_nsec / 1000;
+		/* snd_pcm_avail is free space; queued is what we wait for
+		   to shrink. A plugin reporting avail above the buffer
+		   size is a bad sign worth logging, and must not wrap
+		   the subtraction. */
+		snd_pcm_sframes_t queued;
+		{
+			int64_t q64 = (int64_t) alsa_id->alsa_buffer_size - frames;
+			if (q64 < 0) {
+				if (!clamp_logged) {
+					MSG(2, "Drain: avail %ld exceeds buffer size %lu, clamping\n",
+					    (long) frames,
+					    (unsigned long) alsa_id->alsa_buffer_size);
+					clamp_logged = TRUE;
+				}
+				q64 = 0;
+			}
+			queued = (snd_pcm_sframes_t) q64;
+		}
+
+		/* Target reached first: never let stall handling pre-empt
+		   a completed drain, and do not bother tracking progress
+		   on the way out. */
+		if ((snd_pcm_uframes_t) queued <= left) {
 			MSG(4, "Drain: Buffer clear enough");
 			break;
 		}
 
-		state = snd_pcm_state(alsa_id->alsa_pcm);
-		if (err != 0) {
-			MSG(4, "Drain: Status error %d", err);
-			break;
+		if (first_queued < 0) {
+			first_queued = last_queued = queued;
+		} else if (queued < last_queued) {
+			last_queued = queued;
+			last_progress_us = now_us;
 		}
+
+		state = snd_pcm_state(alsa_id->alsa_pcm);
 		if (state == SND_PCM_STATE_XRUN) {
 			MSG(4, "Drain: Playback terminated");
 			break;
 		}
 
-		/* Poll every 10ms */
-		gettimeofday(&tv, NULL);
-		ts.tv_sec = tv.tv_sec;
-		ts.tv_nsec = tv.tv_usec * 1000 + 10000000;
+		/* Plateau. Drop only a device that never
+		   advanced and is not merely pre-start (PREPARED: the
+		   next write starts it) or suspended (resuming plays
+		   the queued audio; a stop flushes it) — dropping
+		   there loses an overlap chunk that would have played.
+		   In every other stall case leave the queued audio:
+		   the next write, or alsa_end's drop at utterance end,
+		   deals with it. */
+		if (now_us - last_progress_us > progress_window_us) {
+			if (last_queued >= first_queued &&
+			    state != SND_PCM_STATE_PREPARED &&
+			    state != SND_PCM_STATE_SUSPENDED) {
+				MSG(2, "Drain stuck at %ld queued frames (%s), dropping device\n",
+				    (long) last_queued, snd_pcm_state_name(state));
+				err = snd_pcm_drop(alsa_id->alsa_pcm);
+				if (err < 0) {
+					ERR("snd_pcm_drop() failed: %s",
+					    snd_strerror(err));
+					return err;
+				}
+				/* Drop leaves the device in SETUP; prepare
+				   it so the next write can start. */
+				err = snd_pcm_prepare(alsa_id->alsa_pcm);
+				if (err < 0) {
+					ERR("snd_pcm_prepare() failed: %s",
+					    snd_strerror(err));
+					return err;
+				}
+			} else {
+				MSG(3, "Drain plateaued at %ld queued frames (%s), leaving queued audio\n",
+				    (long) last_queued, snd_pcm_state_name(state));
+			}
+			break;
+		}
+
+		MSG(5, "Drain: %lu frames left in buffer",
+			(unsigned long) queued);
+
+		/* Sleep for about half the time the queued audio still
+		   needs to play (at least 10ms, at most 100ms): with no
+		   wait_for_poll any more, a fixed 10ms poll would just
+		   burn CPU on long drains. */
+		{
+			int64_t sleep_us = 10000;
+			if (rate_known) {
+				int64_t queued_us = (int64_t) queued * 1000000 / rate;
+				sleep_us = queued_us / 2;
+				if (sleep_us < 10000)
+					sleep_us = 10000;
+				if (sleep_us > 100000)
+					sleep_us = 100000;
+			}
+			gettimeofday(&tv, NULL);
+			ts.tv_sec = tv.tv_sec;
+			ts.tv_nsec = tv.tv_usec * 1000 + sleep_us * 1000;
+		}
 		if (ts.tv_nsec >= 1000000000) {
 			ts.tv_sec += 1;
 			ts.tv_nsec -= 1000000000;
@@ -837,6 +951,10 @@ static int alsa_drain_overlap(AudioID * id, AudioTrack track)
 
 static int alsa_drain(AudioID * id)
 {
+	/* Drain fully; alsa_drain_left stops on its own when the buffer
+	   stops shrinking (a plugin holding back its last cycle), which
+	   a fixed nonzero target here would instead truncate on healthy
+	   hardware when alsa_end drops what remains. */
 	return alsa_drain_left(id, 0);
 }
 
@@ -878,6 +996,7 @@ static int alsa_end(AudioID * id)
 
 	MSG(2, "Freeing HW parameters");
 	snd_pcm_hw_params_free(alsa_id->alsa_hw_params);
+	alsa_id->alsa_hw_params = NULL;
 
 	pthread_mutex_lock(&alsa_id->alsa_pipe_mutex);
 	alsa_id->alsa_opened = 0;
