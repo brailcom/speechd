@@ -454,6 +454,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	char *conn_name = NULL;
 	char *usr_name = NULL;
 	int ret;
+	int sock;
 	int tcp_no_delay = 1;
 
 	/* Autospawn related */
@@ -498,7 +499,6 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	}
 
 	/* Connect to server using the selected method */
-	connection = malloc(sizeof(SPDConnection));
 	if (address->method == SPD_METHOD_INET_SOCKET) {
 		gchar *resolve_error;
 		host_ip =
@@ -507,15 +507,13 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		if (host_ip == NULL) {
 			*error_result = strdup(resolve_error);
 			g_free(resolve_error);
-			free(connection);
-			connection = NULL;
 			goto out;
 		}
 		address_inet.sin_addr.s_addr = inet_addr(host_ip);
 		free(host_ip);
 		address_inet.sin_port = htons(address->inet_socket_port);
 		address_inet.sin_family = AF_INET;
-		connection->socket = socket(AF_INET, SOCK_STREAM, 0);
+		sock = socket(AF_INET, SOCK_STREAM, 0);
 		sock_address = (struct sockaddr *)&address_inet;
 		sock_address_len = sizeof(address_inet);
 	} else if (address->method == SPD_METHOD_UNIX_SOCKET) {
@@ -527,32 +525,26 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			     sizeof(address_unix.sun_path) - 1,
 			     address->unix_socket_name);
 			SPD_DBG(*error_result);
-			free(connection);
-			connection = NULL;
 			goto out;
 		}
 		/* Create the unix socket */
 		address_unix.sun_family = AF_UNIX;
 		strcpy(address_unix.sun_path, address->unix_socket_name);
-		connection->socket = socket(AF_UNIX, SOCK_STREAM, 0);
+		sock = socket(AF_UNIX, SOCK_STREAM, 0);
 		sock_address = (struct sockaddr *)&address_unix;
 		sock_address_len = SUN_LEN(&address_unix);
 	} else
 		SPD_FATAL("Unsupported connection method for spd_open2()");
 
-	if (connection->socket < 0) {
+	if (sock < 0) {
 		*error_result =
 		    g_strdup_printf("Error: Can't create socket: %s",
 				    strerror(errno));
 		SPD_DBG(*error_result);
-		free(connection);
-		connection = NULL;
 		goto out;
 	}
 
-	connection->stream = (void*) 1;
-
-	ret = connect(connection->socket, sock_address, sock_address_len);
+	ret = connect(sock, sock_address, sock_address_len);
 	if (ret == -1) {
 		/* Suppose server might not be running, try to autospawn (autostart) it */
 		if (autospawn) {
@@ -562,8 +554,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 				spawn_report =
 				    g_strdup("Server successfully autospawned");
 			ret =
-			    connect(connection->socket, sock_address,
-				    sock_address_len);
+			    connect(sock, sock_address, sock_address_len);
 		} else {
 			spawn_report = g_strdup("Autospawn disabled");
 		}
@@ -584,12 +575,14 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			else
 				assert(0);
 			SPD_DBG(*error_result);
-			close(connection->socket);
-			free(connection);
-			connection = NULL;
+			close(sock);
 			goto out;
 		}
 	}
+
+	connection = malloc(sizeof(SPDConnection));
+	connection->socket = sock;
+	connection->stream = (void*) 1;
 
 	if (address->method == SPD_METHOD_INET_SOCKET)
 		setsockopt(connection->socket, IPPROTO_TCP, TCP_NODELAY,
