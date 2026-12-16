@@ -443,6 +443,31 @@ spawn_server(const SPDConnectionAddress * address, int is_localhost,
 	assert(0);
 }
 
+/* Connects sock to sock_address, which address designates. Returns 0,
+   or -1 with a description of the failure in *error. */
+static int
+_connect_address(int sock, const struct sockaddr *sock_address,
+		 size_t sock_address_len,
+		 const SPDConnectionAddress * address, gchar ** error)
+{
+	if (connect(sock, sock_address, sock_address_len) == 0)
+		return 0;
+	if (address->method == SPD_METHOD_INET_SOCKET)
+		*error =
+		    g_strdup_printf
+		    ("Can't connect to %s on port %d using inet sockets: %s",
+		     address->inet_socket_host, address->inet_socket_port,
+		     strerror(errno));
+	else if (address->method == SPD_METHOD_UNIX_SOCKET)
+		*error =
+		    g_strdup_printf("Can't connect to unix socket %s: %s",
+				    address->unix_socket_name,
+				    strerror(errno));
+	else
+		assert(0);
+	return -1;
+}
+
 SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			 const char *user_name, SPDConnectionMode mode,
 			 const SPDConnectionAddress * address, int autospawn,
@@ -456,6 +481,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	int ret;
 	int sock;
 	int tcp_no_delay = 1;
+	gchar *failure;
 
 	/* Autospawn related */
 	int spawn_err;
@@ -544,7 +570,8 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		goto out;
 	}
 
-	ret = connect(sock, sock_address, sock_address_len);
+	ret = _connect_address(sock, sock_address, sock_address_len, address,
+			       &failure);
 	if (ret == -1) {
 		/* Suppose server might not be running, try to autospawn (autostart) it */
 		if (autospawn) {
@@ -553,27 +580,19 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			if (!spawn_err)
 				spawn_report =
 				    g_strdup("Server successfully autospawned");
+			g_free(failure);
 			ret =
-			    connect(sock, sock_address, sock_address_len);
+			    _connect_address(sock, sock_address,
+					     sock_address_len, address,
+					     &failure);
 		} else {
 			spawn_report = g_strdup("Autospawn disabled");
 		}
 		if (ret == -1) {
-			if (address->method == SPD_METHOD_INET_SOCKET)
-				*error_result =
-				    g_strdup_printf
-				    ("Error: Can't connect to %s on port %d using inet sockets: %s. "
-				     "Autospawn: %s", address->inet_socket_host,
-				     address->inet_socket_port, strerror(errno),
-				     spawn_report);
-			else if (address->method == SPD_METHOD_UNIX_SOCKET)
-				*error_result =
-				    g_strdup_printf
-				    ("Error: Can't connect to unix socket %s: %s. Autospawn: %s",
-				     address->unix_socket_name, strerror(errno),
-				     spawn_report);
-			else
-				assert(0);
+			*error_result =
+			    g_strdup_printf("Error: %s. Autospawn: %s",
+					    failure, spawn_report);
+			g_free(failure);
 			SPD_DBG(*error_result);
 			close(sock);
 			goto out;
