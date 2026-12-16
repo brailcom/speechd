@@ -15,8 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* None of these tests needs a running server: autospawn is disabled,
- * and the addresses lead nowhere. */
+/* None of these tests needs a running server: the addresses lead
+ * nowhere, and autospawn is disabled or runs this program itself,
+ * which then plays the server (see main). */
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -136,9 +137,43 @@ static void check_refused(const char *value, const char *refusal)
 	free(error);
 }
 
-int main(void)
+/* Check that autospawn is not attempted for an Inet address that is
+ * not local. 0.0.0.0 is not taken as local, as only 127.x.x.x is, and
+ * connecting to it fails at once. */
+static void check_remote_spawn(void)
+{
+	SPDConnectionAddress address = { 0 };
+	SPDConnection *conn;
+	char *error = NULL;
+
+	address.method = SPD_METHOD_INET_SOCKET;
+	address.inet_socket_host = "0.0.0.0";
+	address.inet_socket_port = 1;
+	conn = spd_open2("addresses", NULL, NULL, SPD_MODE_SINGLE, &address,
+			 1, &error);
+	if (conn) {
+		printf("FAIL: remote address: connected\n");
+		spd_close(conn);
+		failures++;
+	} else if (!strstr(error, "Autospawn: Not attempted")) {
+		printf("FAIL: remote address: %s\n", error);
+		failures++;
+	}
+	free(error);
+}
+
+int main(int argc, char *argv[])
 {
 	size_t max = sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1;
+
+	/* Run by autospawn as "--spawn --communication-method METHOD ...":
+	 * report it and fail, so that it ends up in the connection
+	 * error. */
+	if (argc > 1 && !strcmp(argv[1], "--spawn")) {
+		fprintf(stderr, "spawn with %s", argc > 3 ? argv[3] : "?");
+		return 1;
+	}
+	setenv("SPEECHD_CMD", argv[0], 1);
 
 	check_path_length(max, 0);
 	check_path_length(max + 1, 1);
@@ -164,6 +199,8 @@ int main(void)
 	check_refused("inet_socket:127.0.0.1:6560:x", "Too many ':'");
 
 	check_refused("tcp", "Unknown");
+
+	check_remote_spawn();
 
 	return failures ? 1 : 0;
 }
