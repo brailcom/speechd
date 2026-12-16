@@ -375,8 +375,7 @@ static char *resolve_host(char *host_name_or_ip, int *is_localhost,
 }
 
 static int
-spawn_server(const SPDConnectionAddress * address, int is_localhost,
-	     gchar ** spawn_error)
+spawn_server(const SPDConnectionAddress * address, gchar ** spawn_error)
 {
 	gchar *speechd_cmd[16];
 	gchar *stderr_output;
@@ -385,13 +384,6 @@ spawn_server(const SPDConnectionAddress * address, int is_localhost,
 	int exit_status;
 	int i;
 	const char *cmd;
-
-	if ((address->method == SPD_METHOD_INET_SOCKET) && (!is_localhost)) {
-		*spawn_error =
-		    g_strdup
-		    ("Spawn failed, the given network address doesn't seem to be on localhost");
-		return 1;
-	}
 
 	cmd = getenv("SPEECHD_CMD");
 	if (!cmd)
@@ -574,20 +566,29 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	}
 	if (sock == -2) {
 		/* Suppose server might not be running, try to autospawn (autostart) it */
-		if (autospawn) {
-			spawn_err =
-			    spawn_server(address, is_localhost, &spawn_report);
+		if (!autospawn) {
+			spawn_report = g_strdup("Autospawn disabled");
+		} else if (address->method == SPD_METHOD_INET_SOCKET
+			   && !is_localhost) {
+			/* The spawn command is meant to start a server on this
+			   machine */
+			spawn_report =
+			    g_strdup
+			    ("Not attempted, the given network address doesn't seem to be on localhost");
+		} else {
+			spawn_err = spawn_server(address, &spawn_report);
 			if (!spawn_err)
 				spawn_report =
 				    g_strdup("Server successfully autospawned");
 			g_free(failure);
-			/* A new socket: after a failed connect(), the state
-			   of the previous one is unspecified */
+			/* Connect again even if the spawn failed: another
+			   client may have spawned a server at the same time,
+			   ours then exiting because one was already running.
+			   With a new socket: after a failed connect(), the
+			   state of the previous one is unspecified */
 			sock =
 			    _connect_address(sock_address, sock_address_len,
 					     target, &failure);
-		} else {
-			spawn_report = g_strdup("Autospawn disabled");
 		}
 		if (sock < 0) {
 			*error_result =
