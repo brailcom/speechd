@@ -541,6 +541,10 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		SPD_FATAL("Unsupported connection method for spd_open2()");
 
 	if (connection->socket < 0) {
+		*error_result =
+		    g_strdup_printf("Error: Can't create socket: %s",
+				    strerror(errno));
+		SPD_DBG(*error_result);
 		free(connection);
 		connection = NULL;
 		goto out;
