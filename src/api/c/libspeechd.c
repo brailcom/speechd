@@ -443,14 +443,13 @@ spawn_server(const SPDConnectionAddress * address, int is_localhost,
 	assert(0);
 }
 
-/* Creates a socket and connects it to sock_address, which address
-   designates. Returns the socket, or else sets *error to a description
+/* Creates a socket and connects it to sock_address, which target
+   describes for error messages. Returns the socket, or else sets *error to a description
    of the failure and returns -1 if socket() failed, -2 if connect()
    did: autospawn may help in the second case, not in the first. */
 static int
 _connect_address(const struct sockaddr *sock_address,
-		 size_t sock_address_len,
-		 const SPDConnectionAddress * address, gchar ** error)
+		 size_t sock_address_len, const char *target, gchar ** error)
 {
 	int sock = socket(sock_address->sa_family, SOCK_STREAM, 0);
 
@@ -461,19 +460,8 @@ _connect_address(const struct sockaddr *sock_address,
 	}
 	if (connect(sock, sock_address, sock_address_len) == 0)
 		return sock;
-	if (address->method == SPD_METHOD_INET_SOCKET)
-		*error =
-		    g_strdup_printf
-		    ("Can't connect to %s on port %d using inet sockets: %s",
-		     address->inet_socket_host, address->inet_socket_port,
-		     strerror(errno));
-	else if (address->method == SPD_METHOD_UNIX_SOCKET)
-		*error =
-		    g_strdup_printf("Can't connect to unix socket %s: %s",
-				    address->unix_socket_name,
-				    strerror(errno));
-	else
-		assert(0);
+	*error = g_strdup_printf("Can't connect to %s: %s", target,
+				 strerror(errno));
 	close(sock);
 	return -2;
 }
@@ -492,6 +480,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	int sock;
 	int tcp_no_delay = 1;
 	gchar *failure;
+	gchar *target = NULL;	/* describes the address in messages */
 
 	/* Autospawn related */
 	int spawn_err;
@@ -551,6 +540,9 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		address_inet.sin_family = AF_INET;
 		sock_address = (struct sockaddr *)&address_inet;
 		sock_address_len = sizeof(address_inet);
+		target = g_strdup_printf("%s on port %d using inet sockets",
+					 address->inet_socket_host,
+					 address->inet_socket_port);
 	} else if (address->method == SPD_METHOD_UNIX_SOCKET) {
 		if (strlen(address->unix_socket_name) >=
 		    sizeof(address_unix.sun_path)) {
@@ -567,10 +559,12 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		strcpy(address_unix.sun_path, address->unix_socket_name);
 		sock_address = (struct sockaddr *)&address_unix;
 		sock_address_len = SUN_LEN(&address_unix);
+		target = g_strdup_printf("unix socket %s",
+					 address->unix_socket_name);
 	} else
 		SPD_FATAL("Unsupported connection method for spd_open2()");
 
-	sock = _connect_address(sock_address, sock_address_len, address,
+	sock = _connect_address(sock_address, sock_address_len, target,
 				&failure);
 	if (sock == -1) {
 		*error_result = g_strdup_printf("Error: %s", failure);
@@ -591,7 +585,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			   of the previous one is unspecified */
 			sock =
 			    _connect_address(sock_address, sock_address_len,
-					     address, &failure);
+					     target, &failure);
 		} else {
 			spawn_report = g_strdup("Autospawn disabled");
 		}
@@ -669,6 +663,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	ret = spd_execute_command_wo_mutex(connection, set_client_name);
 
 out:
+	g_free(target);
 	g_free(spawn_report);
 	free(usr_name);
 	free(conn_name);
