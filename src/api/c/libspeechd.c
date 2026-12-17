@@ -218,6 +218,69 @@ static int _parse_port(const char *s)
 	return port;
 }
 
+/* Returns whether s is NULL or the empty string */
+static int _is_null_or_empty(const char *s)
+{
+	return s == NULL || *s == '\0';
+}
+
+/* Returns whether value is between min and max, both included, in the
+   order of GLib's CLAMP */
+static int _in_range(int value, int min, int max)
+{
+	return min <= value && value <= max;
+}
+
+/* Returns 0 if path can be the path of a Unix socket: neither NULL, nor
+   empty, nor too long for sockaddr_un. Returns -1 with the reason in
+   *error otherwise. */
+static int _validate_unix_socket_path(const char *path, char **error)
+{
+	const size_t max_path_length =
+	    sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1;
+
+	if (_is_null_or_empty(path)) {
+		/* path is NULL or empty; NULL cannot be passed to %s */
+		*error = g_strdup_printf("No Unix socket path: %s",
+					 path ? "''" : "NULL");
+		return -1;
+	}
+	if (strlen(path) > max_path_length) {
+		*error = g_strdup_printf
+		    ("Unix socket path longer than %zu bytes: '%s'",
+		     max_path_length, path);
+		return -1;
+	}
+	return 0;
+}
+
+/* Returns 0 if port is between TCP_PORT_MIN and TCP_PORT_MAX, or -1 with
+   the reason in *error otherwise. */
+static int _validate_tcp_port(int port, char **error)
+{
+	if (!_in_range(port, TCP_PORT_MIN, TCP_PORT_MAX)) {
+		*error = g_strdup_printf("Port not between %d and %d: %d",
+					 TCP_PORT_MIN, TCP_PORT_MAX, port);
+		return -1;
+	}
+	return 0;
+}
+
+/* Returns 0 if address is valid, or -1 with the reason in *error
+   otherwise. */
+static int _validate_address(const SPDConnectionAddress * address,
+			     char **error)
+{
+	switch (address->method) {
+	case SPD_METHOD_UNIX_SOCKET:
+		return _validate_unix_socket_path(address->unix_socket_name,
+						  error);
+	case SPD_METHOD_INET_SOCKET:
+		return _validate_tcp_port(address->inet_socket_port, error);
+	}
+	return 0;
+}
+
 SPDConnectionAddress *spd_get_default_address(char **error)
 {
 	const gchar *env_address = g_getenv("SPEECHD_ADDRESS");
@@ -520,6 +583,16 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		}
 	}
 
+	{
+		char *err = NULL;
+		if (_validate_address(address, &err) < 0) {
+			*error_result = g_strdup_printf("Error: %s", err);
+			g_free(err);
+			SPD_DBG(*error_result);
+			goto out;
+		}
+	}
+
 	/* Connect to server using the selected method */
 	if (address->method == SPD_METHOD_INET_SOCKET) {
 		gchar *resolve_error;
@@ -541,17 +614,8 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 					 address->inet_socket_host,
 					 address->inet_socket_port);
 	} else if (address->method == SPD_METHOD_UNIX_SOCKET) {
-		if (strlen(address->unix_socket_name) >=
-		    sizeof(address_unix.sun_path)) {
-			*error_result =
-			    g_strdup_printf
-			    ("Error: Unix socket path longer than %zu bytes: '%s'",
-			     sizeof(address_unix.sun_path) - 1,
-			     address->unix_socket_name);
-			SPD_DBG(*error_result);
-			goto out;
-		}
-		/* Build the unix socket address */
+		/* Build the unix socket address; _validate_address made sure
+		   that the path fits */
 		address_unix.sun_family = AF_UNIX;
 		strcpy(address_unix.sun_path, address->unix_socket_name);
 		sock_address = (struct sockaddr *)&address_unix;
