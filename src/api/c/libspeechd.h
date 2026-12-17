@@ -45,8 +45,10 @@ extern "C" {
 
 #ifdef __GNUC__
 # define SPD_ATTRIBUTE_FORMAT(type, string, first) __attribute__((format(type, string, first)))
+# define SPD_ATTRIBUTE_DEPRECATED __attribute__((deprecated))
 #else
 # define SPD_ATTRIBUTE_FORMAT(type, string, first)
+# define SPD_ATTRIBUTE_DEPRECATED
 #endif
 
 typedef enum {
@@ -105,9 +107,10 @@ typedef struct {
 /* -------------- Public functions --------------------------*/
 
 /* Opening and closing Speech Dispatcher connection */
-/* Deprecated: returns only the first address of
-   spd_get_server_addresses */
-SPDConnectionAddress *spd_get_default_address(char **error);
+/* Deprecated, use spd_get_server_addresses: returns only the first
+   address of spd_get_server_addresses */
+SPDConnectionAddress *spd_get_default_address(char **error)
+    SPD_ATTRIBUTE_DEPRECATED;
 
 /* The server addresses spd_open2 tries in order when given no
    address, as a NULL-terminated array to free with

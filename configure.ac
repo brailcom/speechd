@@ -246,6 +246,22 @@ AS_IF([test "$enable_python" = "yes"],
 	[TEST_PYTHON_ENABLED=yes],
 	[TEST_PYTHON_ENABLED=no])
 AC_SUBST([TEST_PYTHON_ENABLED])
+
+# Whether the compiler reports a call to a function declared with
+# __attribute__((deprecated)), as SPD_ATTRIBUTE_DEPRECATED in
+# libspeechd.h does: the test of that attribute is skipped otherwise.
+AC_CACHE_CHECK([whether $CC reports calls to deprecated functions],
+	[spd_cv_cc_reports_deprecated],
+	[spd_save_CFLAGS=$CFLAGS
+	 CFLAGS="$CFLAGS -Werror=deprecated-declarations"
+	 spd_cv_cc_reports_deprecated=no
+	 AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[int f(void);]], [[return f();]])],
+		[AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[int f(void) __attribute__((deprecated));]], [[return f();]])],
+			[],
+			[spd_cv_cc_reports_deprecated=yes])])
+	 CFLAGS=$spd_save_CFLAGS])
+CC_REPORTS_DEPRECATED=$spd_cv_cc_reports_deprecated
+AC_SUBST([CC_REPORTS_DEPRECATED])
 AC_SUBST([PYTHON])
 
 output_modules="cicero dummy festival openjtalk generic"

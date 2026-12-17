@@ -184,6 +184,19 @@ if test "x$TEST_PYTHON_ENABLED" = xyes; then
 fi
 AT_CLEANUP
 
+AT_SETUP([deprecated])
+AT_KEYWORDS([deprecated])
+AT_SKIP_IF([test "x$CC_REPORTS_DEPRECATED" != xyes])
+AT_DATA([deprecated.c], [[#include "libspeechd.h"
+SPDConnectionAddress *f(char **error)
+{
+	return spd_get_default_address(error);
+}
+]])
+AT_CHECK([$CC -I"$abs_top_srcdir/src/api/c" -I"$abs_top_builddir/src/api/c" -I"$abs_top_srcdir/include" -Werror=deprecated-declarations -fsyntax-only deprecated.c], [1], [ignore], [stderr])
+AT_CHECK([grep -q spd_get_default_address stderr])
+AT_CLEANUP
+
 AT_SETUP([c_api])
 
 SPD_USE_BUILT_SERVER
