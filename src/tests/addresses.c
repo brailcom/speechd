@@ -67,6 +67,29 @@ static void check_path_length(size_t length, int too_long)
 	free(path);
 }
 
+/* Open a connection to address, given to spd_open2, and check that it
+ * is refused with an error containing refusal. */
+static void check_given_refused(const SPDConnectionAddress *address,
+				const char *refusal)
+{
+	SPDConnection *conn;
+	char *error = NULL;
+
+	conn = spd_open2("addresses", NULL, NULL, SPD_MODE_SINGLE, address,
+			 0, &error);
+	if (conn) {
+		printf("FAIL: given address: connected, expected '%s'\n",
+		       refusal);
+		spd_close(conn);
+		failures++;
+	} else if (!strstr(error, refusal)) {
+		printf("FAIL: given address: %s, expected '%s'\n", error,
+		       refusal);
+		failures++;
+	}
+	free(error);
+}
+
 /* Parse value as SPEECHD_ADDRESS. Returns the address, or NULL after
  * reporting a failure if it is refused. */
 static SPDConnectionAddress *parse(const char *value)
@@ -178,6 +201,22 @@ int main(int argc, char *argv[])
 	check_path_length(max, 0);
 	check_path_length(max + 1, 1);
 	check_path_length(4 * max, 1);
+
+	{
+		SPDConnectionAddress address = { 0 };
+
+		address.method = SPD_METHOD_UNIX_SOCKET;
+		address.unix_socket_name = "";
+		check_given_refused(&address, "No Unix socket path: ''");
+		address.unix_socket_name = NULL;
+		check_given_refused(&address, "No Unix socket path: NULL");
+		address.method = SPD_METHOD_INET_SOCKET;
+		address.inet_socket_host = "127.0.0.1";
+		address.inet_socket_port = 0;
+		check_given_refused(&address, "between 1 and 65535");
+		address.inet_socket_port = 65536;
+		check_given_refused(&address, "between 1 and 65535");
+	}
 
 	check_unix("", NULL);
 	check_unix("unix_socket", NULL);
