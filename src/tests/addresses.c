@@ -239,6 +239,19 @@ int main(int argc, char *argv[])
 
 	check_refused("tcp", "Unknown");
 
+	{
+		/* Paths of max + 1 and max bytes, the slash included */
+		char *value = g_strnfill(max, 'x');
+		char *too_long = g_strdup_printf("unix_socket:/%s", value);
+		char *longest = g_strdup_printf("unix_socket:/%s", value + 1);
+
+		check_refused(too_long, "Unix socket path longer than");
+		check_unix(longest, longest + strlen("unix_socket:"));
+		g_free(longest);
+		g_free(too_long);
+		g_free(value);
+	}
+
 	check_remote_spawn();
 
 	return failures ? 1 : 0;
