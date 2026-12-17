@@ -196,8 +196,12 @@ void SPDConnectionAddress__free(SPDConnectionAddress * address)
 	free(address);
 }
 
-/* Returns the port written in s, a decimal number between 1 and 65535,
- * or 0 if s is not such a number. */
+/* The bounds of a TCP port */
+#define TCP_PORT_MIN 1
+#define TCP_PORT_MAX 65535
+
+/* Returns the port written in s, a decimal number between TCP_PORT_MIN
+ * and TCP_PORT_MAX, or 0 if s is not such a number. */
 static int _parse_port(const char *s)
 {
 	int port = 0;
@@ -208,7 +212,7 @@ static int _parse_port(const char *s)
 		if (!g_ascii_isdigit(*s))
 			return 0;
 		port = port * 10 + (*s - '0');
-		if (port > 65535)
+		if (port > TCP_PORT_MAX)
 			return 0;
 	}
 	return port;
@@ -265,7 +269,8 @@ SPDConnectionAddress *spd_get_default_address(char **error)
 				address->inet_socket_port = _parse_port(pa[2]);
 				if (address->inet_socket_port == 0)
 					err = g_strdup_printf
-					    ("Port not a number between 1 and 65535 in SPEECHD_ADDRESS: '%s'",
+					    ("Port not a number between %d and %d in SPEECHD_ADDRESS: '%s'",
+					     TCP_PORT_MIN, TCP_PORT_MAX,
 					     env_address);
 				else
 					address->inet_socket_host =
