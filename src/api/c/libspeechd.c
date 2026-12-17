@@ -345,6 +345,8 @@ SPDConnectionAddress *spd_get_default_address(char **error)
 		}
 		g_strfreev(pa);
 	}
+	if (!err)
+		_validate_address(address, &err);
 	if (err) {
 		*error = err;
 		SPDConnectionAddress__free(address);
