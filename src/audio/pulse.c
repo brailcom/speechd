@@ -139,6 +139,12 @@ struct spd_pa_simple {
 	int silence_queued;
 	/* The wait for a drain after a stop is over */
 	int drain_timed_out;
+	/* Lowest latency a drain has plateaued at on this stream, learned
+	   only when a drain actually stalls above the requested overlap
+	   (pipewire-pulse holding back its last graph cycle). Draining to
+	   max(requested, this) keeps the pacing without waiting forever.
+	   On servers that reach the requested overlap it stays 0. */
+	int64_t min_overlap_us;
 
 	/* Where the next write goes, see spd_pa_simple_write() and
 	   spd_pa_simple_server_drain() */
@@ -166,6 +172,15 @@ struct spd_pa_simple {
 /* How long to wait after a stop for the server to finish the drain, see
    spd_pa_simple_server_drain() */
 #define STOP_DRAIN_TIMEOUT_MS 200
+/* No read-index progress for this long while draining means the server
+   is holding back its last cycle (pipewire-pulse), see
+   spd_pa_simple_drain() */
+#define DRAIN_PROGRESS_TIMEOUT_MS 500
+/* Absolute bound on a single drain, on top of the buffered duration */
+#define DRAIN_DEADLINE_MARGIN_MS 5000
+/* A learned latency floor above this is a suspended/stalled server,
+   not a graph cycle; do not learn from it */
+#define DRAIN_FLOOR_MAX_MS 500
 
 static void history_append(spd_pa_simple *p, const uint8_t *data, size_t len)
 {
@@ -445,6 +460,14 @@ static int spd_pa_simple_wait_operation(spd_pa_simple *p, pa_operation *o,
 	if (!o)
 		return 0;
 	while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
+		/* Check before waiting too: recovery paths (flush after a
+		   timeout) enter here with the flag already set, and a
+		   wedged operation may never signal again. */
+		if (p->drain_timed_out) {
+			pa_operation_cancel(o);
+			pa_operation_unref(o);
+			return 0;
+		}
 		pa_threaded_mainloop_wait(p->mainloop);
 		if (!p->stream
 		    || !PA_STREAM_IS_GOOD(pa_stream_get_state(p->stream))) {
@@ -498,6 +521,8 @@ static int spd_pa_simple_do_flush(spd_pa_simple *p, int *rerror) {
 
 	p->operation_success = 0;
 	while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
+		if (p->drain_timed_out)
+			goto unlock_and_fail;
 		pa_threaded_mainloop_wait(p->mainloop);
 		CHECK_DEAD_GOTO(p, rerror, unlock_and_fail);
 	}
@@ -739,16 +764,65 @@ unlock_and_fail:
 	return -1;
 }
 
+static void drain_timeout_cb(pa_mainloop_api *a, pa_time_event *e,
+			     const struct timeval *tv, void *userdata);
+
 static int spd_pa_simple_drain(spd_pa_simple *p, pa_usec_t overlap, int *rerror) {
 	pa_operation *o = NULL;
+	pa_mainloop_api *api = pa_threaded_mainloop_get_api(p->mainloop);
+	pa_time_event *timeout = NULL;
+	int64_t drain_start_us = 0;
+	int64_t drain_deadline_dur_us = 0;
+	int64_t first_read_index = -1;
+	int64_t last_read_index = -1;
+	int64_t last_progress_us = 0;
+	int64_t best_left_us = -1;
+	int info_seen = FALSE;
+	{
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		drain_start_us = (int64_t)ts.tv_sec * PA_USEC_PER_SEC + ts.tv_nsec / 1000;
+		last_progress_us = drain_start_us;
+	}
 
 	pa_threaded_mainloop_lock(p->mainloop);
 
+	p->drain_timed_out = 0;
 	CHECK_DEAD_GOTO(p, rerror, unlock_and_fail);
 
 	MSG(4, "draining to overlap %llu\n", (unsigned long long) overlap);
 
-	/* Drain until requested overlap */
+	/* Arm the absolute deadline up front, before any timing info is
+	   trusted: a server whose timing info never becomes valid must
+	   not spin this loop forever. It is refined once, from the first
+	   valid timing info, to buffered duration + margin. */
+	/* Seed the floor from the server's minimum request: a server
+	   that reports its cycle there never needs a plateau stall to
+	   teach us the floor. The plateau path below still covers
+	   servers that do not (pipewire-pulse reports minreq well below
+	   its actual cycle). */
+	{
+		const pa_buffer_attr *attr = pa_stream_get_buffer_attr(p->stream);
+		if (attr && attr->minreq != (uint32_t) -1 && p->bytes_per_s > 0) {
+			int64_t floor_us = (int64_t) attr->minreq * PA_USEC_PER_SEC
+				/ p->bytes_per_s;
+			if (floor_us > p->min_overlap_us)
+				p->min_overlap_us = floor_us;
+		}
+	}
+
+	drain_deadline_dur_us = DRAIN_DEADLINE_MARGIN_MS * PA_USEC_PER_MSEC;
+	if (p->context && PA_CONTEXT_IS_GOOD(pa_context_get_state(p->context))) {
+		timeout = pa_context_rttime_new(p->context,
+						pa_rtclock_now() + drain_deadline_dur_us,
+						drain_timeout_cb, p);
+		if (!timeout)
+			MSG(2, "could not arm drain timeout; monotonic checks only\n");
+	}
+
+	/* Drain until requested overlap, or the server's floor when it
+	   plateaus above it (pipewire-pulse holds back its last graph
+	   cycle, which can exceed the overlap). */
 	while(1) {
 		if (!p->playing) {
 			/* We got interrupted, flush.  */
@@ -756,13 +830,120 @@ static int spd_pa_simple_drain(spd_pa_simple *p, pa_usec_t overlap, int *rerror)
 			break;
 		}
 
+		{
+			const pa_timing_info *info = pa_stream_get_timing_info(p->stream);
+			struct timespec ts;
+			clock_gettime(CLOCK_MONOTONIC, &ts);
+			int64_t now_us = (int64_t)ts.tv_sec * PA_USEC_PER_SEC + ts.tv_nsec / 1000;
+			if (info && !info->read_index_corrupt &&
+			    !info->write_index_corrupt && p->bytes_per_s > 0) {
+				if (last_read_index == -1) {
+					first_read_index = last_read_index = info->read_index;
+				} else if (info->read_index > last_read_index) {
+					last_read_index = info->read_index;
+					last_progress_us = now_us;
+				}
+				if (!info_seen) {
+					int64_t left = info->write_index - info->read_index;
+					info_seen = TRUE;
+					if (left < 0) {
+						MSG(2, "drain: negative queued bytes %lld, clamping\n",
+						    (long long) left);
+						left = 0;
+					}
+					drain_deadline_dur_us =
+					    left * PA_USEC_PER_SEC / p->bytes_per_s
+					    + DRAIN_DEADLINE_MARGIN_MS * PA_USEC_PER_MSEC;
+					if (timeout) {
+						api->time_free(timeout);
+						timeout = NULL;
+					}
+					p->drain_timed_out = 0;
+					if (p->context &&
+					    PA_CONTEXT_IS_GOOD(pa_context_get_state(p->context))) {
+						/* The deadline is absolute from drain
+						   start (as the monotonic check below
+						   uses it); arm the realtime event for
+						   whatever remains of it, so the two
+						   bounds agree instead of the realtime
+						   one silently starting later. */
+						int64_t remaining_us =
+						    drain_deadline_dur_us
+						    - (now_us - drain_start_us);
+						if (remaining_us < 1000)
+							remaining_us = 1000;
+						timeout = pa_context_rttime_new(
+						    p->context,
+						    pa_rtclock_now() + remaining_us,
+						    drain_timeout_cb, p);
+						if (!timeout)
+							MSG(2, "could not arm drain timeout; monotonic checks only\n");
+					}
+				}
+				/* Plateau above the overlap: the server is
+				   holding back its last cycle. Record the
+				   best latency seen as this stream's floor
+				   (only from an actual stall, so servers that
+				   reach the overlap never engage it) and stop
+				   waiting, leaving the queued audio to play:
+				   the next write or the end-of-utterance drain
+				   releases it. Flushing here would cut audio
+				   that is merely held, including a first chunk
+				   still below prebuf. */
+				if (now_us - last_progress_us >
+				    DRAIN_PROGRESS_TIMEOUT_MS * PA_USEC_PER_MSEC) {
+					if (last_read_index != first_read_index &&
+					    best_left_us > 0 &&
+					    best_left_us <=
+						DRAIN_FLOOR_MAX_MS * PA_USEC_PER_MSEC)
+						p->min_overlap_us = best_left_us;
+					MSG(2, "drain stuck above overlap %lluµs for %dms, "
+					    "leaving queued audio to play (floor %lldµs)\n",
+					    (unsigned long long) overlap,
+					    DRAIN_PROGRESS_TIMEOUT_MS,
+					    (long long) p->min_overlap_us);
+					break;
+				}
+				if (now_us - drain_start_us > drain_deadline_dur_us) {
+					MSG(2, "drain timed out after %lldµs, leaving queued audio to play\n",
+					    (long long)(now_us - drain_start_us));
+					break;
+				}
+			}
+		}
+
 		o = pa_stream_update_timing_info(p->stream, success_cb, p);
 		CHECK_SUCCESS_GOTO(p, rerror, o, unlock_and_fail);
 
 		p->operation_success = 0;
-		while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
-			pa_threaded_mainloop_wait(p->mainloop);
-			CHECK_DEAD_GOTO(p, rerror, unlock_and_fail);
+		{
+			int op_timed_out = FALSE;
+			int op_stopped = FALSE;
+			while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
+				/* Check before waiting too: the timeout may
+				   already have fired during the sleep above,
+				   and a wedged operation may never signal. */
+				if (p->drain_timed_out) {
+					op_timed_out = TRUE;
+					break;
+				}
+				if (!p->playing) {
+					op_stopped = TRUE;
+					break;
+				}
+				pa_threaded_mainloop_wait(p->mainloop);
+				CHECK_DEAD_GOTO(p, rerror, unlock_and_fail);
+			}
+			if (op_timed_out || op_stopped) {
+				pa_operation_cancel(o);
+				pa_operation_unref(o);
+				o = NULL;
+				if (op_stopped)
+					spd_pa_simple_do_flush(p, NULL);
+				else
+					MSG(2, "timing update timed out, leaving queued audio to play\n");
+				break;
+			}
 		}
 		CHECK_SUCCESS_GOTO(p, rerror, p->operation_success, unlock_and_fail);
 
@@ -772,15 +953,28 @@ static int spd_pa_simple_drain(spd_pa_simple *p, pa_usec_t overlap, int *rerror)
 		const pa_timing_info *info = pa_stream_get_timing_info(p->stream);
 		int64_t left_us;
 
-		if (info) {
+		if (info && !info->read_index_corrupt &&
+		    !info->write_index_corrupt && p->bytes_per_s > 0) {
 			int64_t left = info->write_index - info->read_index;
 			left_us = left * PA_USEC_PER_SEC / p->bytes_per_s - info->transport_usec - info->sink_usec;
 
 			//MSG(5, "left %lld bytes, %lldµs\n", (long long) left, (long long) left_us);
 
-			if (left_us <= (int64_t) overlap)
+			if (best_left_us < 0 || left_us < best_left_us)
+				best_left_us = left_us;
+			/* Relearn downward too: reaching below the stored
+			   floor moves it down to this chunk's best; after a
+			   large quantum shrink it converges over successive
+			   chunks. */
+			if (best_left_us > 0 && p->min_overlap_us > 0 &&
+			    best_left_us < p->min_overlap_us)
+				p->min_overlap_us = best_left_us;
+			pa_usec_t effective_overlap = overlap;
+			if (p->min_overlap_us > (int64_t) effective_overlap)
+				effective_overlap = (pa_usec_t) p->min_overlap_us;
+			if (left_us <= (int64_t) effective_overlap)
 				break;
-			left_us -= overlap;
+			left_us -= effective_overlap;
 		} else {
 			/* Wait a bit for information */
 			left_us = 1000;
@@ -812,6 +1006,9 @@ static int spd_pa_simple_drain(spd_pa_simple *p, pa_usec_t overlap, int *rerror)
 		pa_threaded_mainloop_lock(p->mainloop);
 	}
 
+	if (timeout)
+		api->time_free(timeout);
+	p->drain_timed_out = 0;
 	pa_threaded_mainloop_unlock(p->mainloop);
 	return 0;
 
@@ -820,6 +1017,9 @@ unlock_and_fail:
 		pa_operation_cancel(o);
 		pa_operation_unref(o);
 	}
+	if (timeout)
+		api->time_free(timeout);
+	p->drain_timed_out = 0;
 
 	pa_threaded_mainloop_unlock(p->mainloop);
 	return -1;
