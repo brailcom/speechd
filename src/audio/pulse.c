@@ -1034,27 +1034,6 @@ static void drain_timeout_cb(pa_mainloop_api *a, pa_time_event *e,
 	pa_threaded_mainloop_signal(p->mainloop, 0);
 }
 
-/* The drain after a stop has taken too long. When the server has not even
-   read the fade-out yet, it is not playing, e.g. with its sink suspended, so
-   it is flushed, which cannot be heard then, and which keeps it from playing
-   once it plays again. When it has, it only reports the end late, and the
-   fade-out must not be flushed, as PulseAudio would then drop it from its
-   sink's buffer too. Assumes p is locked. */
-static void spd_pa_simple_drain_timed_out(spd_pa_simple *p)
-{
-	const pa_timing_info *info = spd_pa_simple_timing(p);
-	struct spd_pa_operation op = { p, 0 };
-
-	if (info && info->read_index >= p->fade_end) {
-		MSG(4, "Not waiting for the drain after a stop\n");
-		return;
-	}
-	MSG(4, "Not playing after a stop, flushing\n");
-	spd_pa_simple_wait_operation(p,
-				     pa_stream_flush(p->stream, operation_cb,
-						     &op), &op);
-}
-
 /* Waits until everything written has been played, for the end of an utterance.
 
    Waiting for the latency to reach 0, as spd_pa_simple_drain() does, may never
@@ -1083,9 +1062,11 @@ static int spd_pa_simple_server_drain(spd_pa_simple *p)
 	pa_usec_t deadline;
 	pa_operation *o;
 	int ret = 0;
+	gboolean stop_timeout = FALSE;
 
 	pa_threaded_mainloop_lock(p->mainloop);
 
+	p->drain_timed_out = 0;
 	if (!p->context || !PA_CONTEXT_IS_GOOD(pa_context_get_state(p->context))
 	    || !p->stream
 	    || !PA_STREAM_IS_GOOD(pa_stream_get_state(p->stream))) {
@@ -1094,13 +1075,20 @@ static int spd_pa_simple_server_drain(spd_pa_simple *p)
 	}
 
 	if (!p->playing) {
-		/* We got interrupted, flush.  */
+		/* We got interrupted, flush. Arm the drain bound first so
+		   a wedged flush cannot block forever here either. */
+		timeout = pa_context_rttime_new(
+		    p->context,
+		    pa_rtclock_now() + DRAIN_DEADLINE_MARGIN_MS * PA_USEC_PER_MSEC,
+		    drain_timeout_cb, p);
 		spd_pa_simple_do_flush(p, NULL);
+		if (timeout)
+			api->time_free(timeout);
+		p->drain_timed_out = 0;
 		pa_threaded_mainloop_unlock(p->mainloop);
 		return 0;
 	}
 
-	p->drain_timed_out = 0;
 	o = pa_stream_drain(p->stream, operation_cb, &drain);
 	if (!o) {
 		pa_threaded_mainloop_unlock(p->mainloop);
@@ -1108,16 +1096,65 @@ static int spd_pa_simple_server_drain(spd_pa_simple *p)
 	}
 	p->draining = 1;
 
+	/* Arm a default bound before anything else can block here:
+	   refining it below needs a timing call, and that call must not
+	   be able to hang unbounded either. */
+	deadline = pa_rtclock_now()
+	    + DRAIN_DEADLINE_MARGIN_MS * PA_USEC_PER_MSEC;
+	timeout = pa_context_rttime_new(p->context, deadline,
+					drain_timeout_cb, p);
+	if (!timeout)
+		MSG(2, "could not arm drain timeout; stop timeout only\n");
+
+	/* Bound the wait: some servers (pipewire-pulse) never complete
+	   the drain operation, which would otherwise hang the speak queue
+	   forever and never report the utterance's end. The deadline is
+	   the buffered audio's duration plus a generous margin; a stop
+	   below replaces it with the short STOP_DRAIN_TIMEOUT_MS. */
+	{
+		const pa_timing_info *info = spd_pa_simple_timing(p);
+		pa_usec_t wait_us = DRAIN_DEADLINE_MARGIN_MS * PA_USEC_PER_MSEC;
+		if (info && !info->read_index_corrupt &&
+		    !info->write_index_corrupt && p->bytes_per_s > 0) {
+			int64_t left = info->write_index - info->read_index;
+			if (left > 0)
+				wait_us += (pa_usec_t)(left * PA_USEC_PER_SEC / p->bytes_per_s);
+		}
+		if (timeout) {
+			api->time_free(timeout);
+			timeout = NULL;
+		}
+		p->drain_timed_out = 0;
+		deadline = pa_rtclock_now() + wait_us;
+		timeout = pa_context_rttime_new(p->context, deadline,
+						drain_timeout_cb, p);
+		if (!timeout)
+			MSG(2, "could not arm drain timeout; stop timeout only\n");
+	}
+
 	while (pa_operation_get_state(o) == PA_OPERATION_RUNNING) {
-		if (!p->playing && !timeout) {
-			spd_pa_simple_do_flush(p, NULL);
+		if (!p->playing && !stop_timeout) {
+			stop_timeout = TRUE;
+			if (timeout) {
+				api->time_free(timeout);
+				timeout = NULL;
+			}
+			p->drain_timed_out = 0;
 			deadline = pa_rtclock_now()
 			    + STOP_DRAIN_TIMEOUT_MS * PA_USEC_PER_MSEC;
 			timeout = pa_context_rttime_new(p->context, deadline,
 							drain_timeout_cb, p);
+			if (!timeout)
+				MSG(2, "could not arm stop drain timeout\n");
+			spd_pa_simple_do_flush(p, NULL);
 		}
 		if (p->drain_timed_out) {
-			spd_pa_simple_drain_timed_out(p);
+			/* Nothing useful can be awaited here: the operations
+			   a flush would wait on are the ones that just
+			   wedged (and now cancel immediately with the flag
+			   set). Leave the queued audio to be overwritten
+			   by the next write. */
+			MSG(2, "Drain timed out, leaving queued audio to be overwritten by the next write\n");
 			pa_operation_cancel(o);
 			break;
 		}
@@ -1133,14 +1170,18 @@ static int spd_pa_simple_server_drain(spd_pa_simple *p)
 	p->draining = 0;
 	if (timeout)
 		api->time_free(timeout);
+	p->drain_timed_out = 0;
 	if (ret == 0) {
 		p->next_seek = PA_SEEK_RELATIVE_ON_READ;
 		p->next_offset = 0;
 		/* Only after a drain that succeeded: when it did not, audio
 		   may be left in the queue, and a later stop has to clear it */
-		if (drain.success)
+		if (drain.success) {
 			p->fading = 1;
-		MSG(4, "Drained\n");
+			MSG(4, "Drained\n");
+		} else {
+			MSG(2, "Drain did not complete (timed out)\n");
+		}
 	}
 
 	pa_threaded_mainloop_unlock(p->mainloop);
