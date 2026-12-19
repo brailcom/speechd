@@ -2611,9 +2611,11 @@ client.speak("Hello World!")
 client.close()
 @end example
 
-The Python API respects the environment variables
-@var{SPEECHD_ADDRESS} it the communication address is not specified
-explicitly (see @code{SSIPClient} constructor arguments).
+When the communication address is not specified explicitly (see
+@code{SSIPClient} constructor arguments), the Python API tries the
+addresses of the environment variables @var{SPEECHD_ADDRESS} and
+@var{SPEECHD_ADDRESSES}, or of the default list, with the same rules as
+the C API (@pxref{Address specification}).
 
 Implementation of callbacks within the Python API tries to hide the
 low level details of SSIP callback handling and provide a convenient

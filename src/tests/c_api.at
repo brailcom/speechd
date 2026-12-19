@@ -159,12 +159,18 @@ def describe(args):
     return "inet_socket:%s:%d" % (args["host"], args["port"])
 
 
-def parse(address):
-    os.environ["SPEECHD_ADDRESS"] = address
+def parse(addresses):
+    os.environ.pop("SPEECHD_ADDRESS", None)
+    os.environ["SPEECHD_ADDRESSES"] = addresses
+    invalid = []
     try:
-        return "valid: " + describe(client._get_server_address(None))
-    except speechd.SSIPCommunicationError as e:
-        return e.description()
+        parsed = client._get_server_addresses(None, invalid)[0]
+    except speechd.SSIPCommunicationError:
+        # No valid address: invalid gives the reasons
+        assert invalid
+    if invalid:
+        return "; ".join(invalid)
+    return "valid: " + ",".join(describe(args) for args in parsed)
 
 
 for line in sys.stdin.buffer:
@@ -172,7 +178,7 @@ for line in sys.stdin.buffer:
     sys.stdout.buffer.write(os.fsencode("%s|%s\n" % (address, parse(address))))
 ]])
 if test "x$TEST_PYTHON_ENABLED" = xyes; then
-  sed 's/in SPEECHD_ADDRESSES:/in SPEECHD_ADDRESS:/' rules strict >expout
+  cat rules lists strict >expout
   SPD_USE_PYTHON_CLIENT
   AT_CHECK(["$PYTHON" parse.py <expout], [0], [expout])
 fi

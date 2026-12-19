@@ -135,7 +135,10 @@ Arguments:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;access&nbsp;is&nbsp;expected,&nbsp;this&nbsp;can&nbsp;be&nbsp;used&nbsp;to&nbsp;identify&nbsp;their&nbsp;connections.<br>
 &nbsp;&nbsp;address&nbsp;--&nbsp;server&nbsp;address&nbsp;as&nbsp;specified&nbsp;in&nbsp;Speech&nbsp;Dispatcher<br>
 &nbsp;&nbsp;&nbsp;&nbsp;documentation&nbsp;(e.g.&nbsp;"unix:/run/user/joe/speech-dispatcher/speechd.sock"<br>
-&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;"inet:192.168.0.85:6561")<br>
+&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;"inet:192.168.0.85:6561").&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;client&nbsp;tries,&nbsp;as<br>
+&nbsp;&nbsp;&nbsp;&nbsp;libspeechd&nbsp;does,&nbsp;the&nbsp;address&nbsp;of&nbsp;SPEECHD_ADDRESS,&nbsp;else&nbsp;those&nbsp;of<br>
+&nbsp;&nbsp;&nbsp;&nbsp;SPEECHD_ADDRESSES,&nbsp;else&nbsp;those&nbsp;of&nbsp;the&nbsp;default&nbsp;list,&nbsp;and&nbsp;connects<br>
+&nbsp;&nbsp;&nbsp;&nbsp;to&nbsp;the&nbsp;first&nbsp;one&nbsp;that&nbsp;accepts.<br>
 &nbsp;&nbsp;autospawn&nbsp;--&nbsp;a&nbsp;flag&nbsp;to&nbsp;specify&nbsp;whether&nbsp;the&nbsp;library&nbsp;should<br>
 &nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;to&nbsp;start&nbsp;the&nbsp;server&nbsp;if&nbsp;it&nbsp;determines&nbsp;its&nbsp;not&nbsp;already<br>
 &nbsp;&nbsp;&nbsp;&nbsp;running&nbsp;or&nbsp;not<br>
@@ -584,7 +587,10 @@ Arguments:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;access&nbsp;is&nbsp;expected,&nbsp;this&nbsp;can&nbsp;be&nbsp;used&nbsp;to&nbsp;identify&nbsp;their&nbsp;connections.<br>
 &nbsp;&nbsp;address&nbsp;--&nbsp;server&nbsp;address&nbsp;as&nbsp;specified&nbsp;in&nbsp;Speech&nbsp;Dispatcher<br>
 &nbsp;&nbsp;&nbsp;&nbsp;documentation&nbsp;(e.g.&nbsp;"unix:/run/user/joe/speech-dispatcher/speechd.sock"<br>
-&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;"inet:192.168.0.85:6561")<br>
+&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;"inet:192.168.0.85:6561").&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;client&nbsp;tries,&nbsp;as<br>
+&nbsp;&nbsp;&nbsp;&nbsp;libspeechd&nbsp;does,&nbsp;the&nbsp;address&nbsp;of&nbsp;SPEECHD_ADDRESS,&nbsp;else&nbsp;those&nbsp;of<br>
+&nbsp;&nbsp;&nbsp;&nbsp;SPEECHD_ADDRESSES,&nbsp;else&nbsp;those&nbsp;of&nbsp;the&nbsp;default&nbsp;list,&nbsp;and&nbsp;connects<br>
+&nbsp;&nbsp;&nbsp;&nbsp;to&nbsp;the&nbsp;first&nbsp;one&nbsp;that&nbsp;accepts.<br>
 &nbsp;&nbsp;autospawn&nbsp;--&nbsp;a&nbsp;flag&nbsp;to&nbsp;specify&nbsp;whether&nbsp;the&nbsp;library&nbsp;should<br>
 &nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;to&nbsp;start&nbsp;the&nbsp;server&nbsp;if&nbsp;it&nbsp;determines&nbsp;its&nbsp;not&nbsp;already<br>
 &nbsp;&nbsp;&nbsp;&nbsp;running&nbsp;or&nbsp;not<br>
@@ -1296,7 +1302,10 @@ Arguments:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;access&nbsp;is&nbsp;expected,&nbsp;this&nbsp;can&nbsp;be&nbsp;used&nbsp;to&nbsp;identify&nbsp;their&nbsp;connections.<br>
 &nbsp;&nbsp;address&nbsp;--&nbsp;server&nbsp;address&nbsp;as&nbsp;specified&nbsp;in&nbsp;Speech&nbsp;Dispatcher<br>
 &nbsp;&nbsp;&nbsp;&nbsp;documentation&nbsp;(e.g.&nbsp;"unix:/run/user/joe/speech-dispatcher/speechd.sock"<br>
-&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;"inet:192.168.0.85:6561")<br>
+&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;"inet:192.168.0.85:6561").&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;client&nbsp;tries,&nbsp;as<br>
+&nbsp;&nbsp;&nbsp;&nbsp;libspeechd&nbsp;does,&nbsp;the&nbsp;address&nbsp;of&nbsp;SPEECHD_ADDRESS,&nbsp;else&nbsp;those&nbsp;of<br>
+&nbsp;&nbsp;&nbsp;&nbsp;SPEECHD_ADDRESSES,&nbsp;else&nbsp;those&nbsp;of&nbsp;the&nbsp;default&nbsp;list,&nbsp;and&nbsp;connects<br>
+&nbsp;&nbsp;&nbsp;&nbsp;to&nbsp;the&nbsp;first&nbsp;one&nbsp;that&nbsp;accepts.<br>
 &nbsp;&nbsp;autospawn&nbsp;--&nbsp;a&nbsp;flag&nbsp;to&nbsp;specify&nbsp;whether&nbsp;the&nbsp;library&nbsp;should<br>
 &nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;to&nbsp;start&nbsp;the&nbsp;server&nbsp;if&nbsp;it&nbsp;determines&nbsp;its&nbsp;not&nbsp;already<br>
 &nbsp;&nbsp;&nbsp;&nbsp;running&nbsp;or&nbsp;not<br>

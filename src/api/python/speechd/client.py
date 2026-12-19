@@ -105,6 +105,16 @@ class SSIPCommunicationError(SSIPError):
             msgs.append("Additional error: " + str(self.additional_exception()))
         return "\n".join(msgs)
 
+class _AddressNotTried(SSIPCommunicationError):
+    """The connection failed before reaching the address: its host could
+    not be resolved or no socket could be created.  Autospawn there
+    cannot help: spawn_report says why it is not attempted."""
+
+    def __init__(self, description, spawn_report, original_exception):
+        SSIPCommunicationError.__init__(self, description,
+                                        original_exception=original_exception)
+        self.spawn_report = spawn_report
+
 class SSIPResponseError(Exception):
     def __init__(self, code, msg, data):
         Exception.__init__(self, "%s: %s" % (code, msg))
@@ -189,12 +199,15 @@ class _SSIP_Connection(object):
 
         try:
             self._socket = socket.socket(socket_family, socket.SOCK_STREAM)
-            try:
-                self._socket.connect(socket_connect_args)
-            except socket.error:
-                self._socket.close()
-                raise
         except socket.error as ex:
+            raise _AddressNotTried(
+                "Can't create socket",
+                "Not attempted, no socket could be created for the address",
+                ex)
+        try:
+            self._socket.connect(socket_connect_args)
+        except socket.error as ex:
+            self._socket.close()
             raise SSIPCommunicationError("Can't open socket using method "
                                          + communication_method
                                          + " at " + location,
@@ -530,7 +543,10 @@ class SSIPClient(object):
             access is expected, this can be used to identify their connections.
           address -- server address as specified in Speech Dispatcher
             documentation (e.g. "unix:/run/user/joe/speech-dispatcher/speechd.sock"
-            or "inet:192.168.0.85:6561")
+            or "inet:192.168.0.85:6561").  If None, the client tries, as
+            libspeechd does, the address of SPEECHD_ADDRESS, else those of
+            SPEECHD_ADDRESSES, else those of the default list, and connects
+            to the first one that accepts.
           autospawn -- a flag to specify whether the library should
             try to start the server if it determines its not already
             running or not
@@ -539,8 +555,11 @@ class SSIPClient(object):
         Dispatcher documentation.
         """
 
-        connection_args = self._get_server_address(address)
-        self._connect_with_autospawn(connection_args, autospawn)
+        invalid = []
+        candidates, spawn_index, source = self._get_server_addresses(
+            address, invalid)
+        self._connect_with_autospawn(candidates, spawn_index, source,
+                                     invalid, autospawn)
         self._initialize_connection(user, name, component)
 
     @staticmethod
@@ -622,23 +641,64 @@ class SSIPClient(object):
                        text))
         return connection_args
 
-    def _get_server_address(self, address):
-        """Return the connection arguments of the server address: address,
-        the argument of the constructor, if given, else SPEECHD_ADDRESS,
-        else the default address."""
+    def _parse_addresses(self, text, source, default_socket_path, invalid):
+        """Parse text, a comma-separated list of addresses coming from
+        source, with the rules of _append_addresses in libspeechd.  Return
+        the connection arguments of the valid addresses, and the index of
+        the first element that is exactly "unix_socket", where autospawn
+        starts a server, or None if there is none.  An empty or invalid
+        element is skipped, and the reason appended to invalid.  Spaces
+        are not stripped.  Raise SSIPCommunicationError if no element is
+        valid."""
+        candidates = []
+        spawn_index = None
+        for item in text.split(","):
+            if not item:
+                invalid.append("Empty element in %s: '%s'" % (source, text))
+                continue
+            try:
+                connection_args = self._parse_address(item, source,
+                                                      default_socket_path)
+            except SSIPCommunicationError as e:
+                invalid.append(e.description())
+                continue
+            if spawn_index is None and item == CommunicationMethod.UNIX_SOCKET:
+                spawn_index = len(candidates)
+            candidates.append(connection_args)
+        if not candidates:
+            raise SSIPCommunicationError(
+                "; ".join(["No valid server address in %s" % source] + invalid))
+        return candidates, spawn_index
+
+    def _get_server_addresses(self, address, invalid):
+        """Return the connection arguments of the addresses to try, in
+        order, the index of the one where autospawn starts a server, or
+        None for nowhere, and where the addresses come from.  With the
+        rules of libspeechd (see spd_get_server_addresses in the C API),
+        they are address, the argument of the constructor, if given, else
+        SPEECHD_ADDRESS, else SPEECHD_ADDRESSES, else the default list.
+        The reasons for the elements of a list skipped are appended to
+        invalid."""
         home = os.path.expanduser("~")
         runtime_dir = os.environ.get('XDG_RUNTIME_DIR', os.environ.get('XDG_CACHE_HOME', os.path.join(home, '.cache')))
         default_socket_path = os.path.join(runtime_dir, self.DEFAULT_SOCKET_PATH)
         if address:
-            return self._parse_address(address, "the address argument",
-                                       default_socket_path)
+            source = "the address argument"
+            return [self._parse_address(address, source,
+                                        default_socket_path)], 0, source
         env_address = os.environ.get("SPEECHD_ADDRESS")
         if env_address:
-            return self._parse_address(env_address, "SPEECHD_ADDRESS",
-                                       default_socket_path)
-        return self._parse_address(CommunicationMethod.UNIX_SOCKET,
-                                   "the default address",
-                                   default_socket_path)
+            source = "SPEECHD_ADDRESS"
+            return [self._parse_address(env_address, source,
+                                        default_socket_path)], 0, source
+        addresses = os.environ.get("SPEECHD_ADDRESSES")
+        source = "SPEECHD_ADDRESSES"
+        if not addresses:
+            addresses = paths.DEFAULT_SERVER_ADDRESSES
+            source = "the default address list"
+        candidates, spawn_index = self._parse_addresses(
+            addresses, source, default_socket_path, invalid)
+        return candidates, spawn_index, source
 
     @staticmethod
     def _resolve_host(connection_args):
@@ -650,31 +710,66 @@ class SSIPClient(object):
         try:
             return socket.gethostbyname(host)
         except socket.error as ex:
-            raise SSIPCommunicationError("Can't resolve host " + host,
-                                         original_exception = ex)
+            raise _AddressNotTried(
+                "Can't resolve host " + host,
+                "Not attempted, the host of the address could not be resolved",
+                ex)
 
-    def _connect_with_autospawn(self, connection_args, autospawn):
-        """Establish new connection (and/or autospawn server)"""
-        # Resolved only once, so that the address checked before autospawn
-        # is the one connections are made to, as in libspeechd
-        ip_address = self._resolve_host(connection_args)
-        try:
-            self._conn = _SSIP_Connection(ip_address=ip_address,
-                                          **connection_args)
-        except SSIPCommunicationError as ce:
-            # Suppose server might not be running, try the autospawn mechanism
-            if autospawn != False:
-                # Autospawn is however not guaranteed to start the server. The server
-                # will decide, based on it's configuration, whether to honor the request.
-                try:
-                    self._server_spawn(connection_args, ip_address)
-                except SpawnError as se:
-                    ce.set_additional_exception(se)
-                    raise ce
+    def _connect_with_autospawn(self, candidates, spawn_index, source,
+                                invalid, autospawn):
+        """Establish new connection (and/or autospawn server)
+
+        Try each set of connection arguments of candidates in order and
+        keep the first connection that succeeds.  If none does, autospawn
+        a server at candidates[spawn_index], unless spawn_index is None.
+        source names where the candidates come from, and invalid lists
+        the reasons for the addresses skipped, for the error message."""
+        errors = []
+        not_attempted = None
+        spawn_ip_address = None
+        for i, connection_args in enumerate(candidates):
+            try:
+                # Resolved only once, so that the address checked before
+                # autospawn is the one connections are made to, as in
+                # libspeechd
+                ip_address = self._resolve_host(connection_args)
+                if i == spawn_index:
+                    spawn_ip_address = ip_address
                 self._conn = _SSIP_Connection(ip_address=ip_address,
                                               **connection_args)
-            else:
-                raise
+                return
+            except _AddressNotTried as e:
+                if i == spawn_index:
+                    not_attempted = e.spawn_report
+                errors.append(e)
+            except SSIPCommunicationError as e:
+                errors.append(e)
+        if len(errors) == 1 and not invalid:
+            ce = errors[0]
+        else:
+            ce = SSIPCommunicationError(
+                "Can't connect to any of the server addresses: "
+                + "; ".join(invalid
+                            + [str(e).replace("\n", " ") for e in errors]))
+        # Suppose server might not be running, try the autospawn mechanism
+        if autospawn == False:
+            raise ce
+        if spawn_index is None:
+            not_attempted = ("Not attempted, %s has no element 'unix_socket' "
+                             "(the per-user socket) to start a server at"
+                             % source)
+        if not_attempted:
+            ce.set_additional_exception(SpawnError(not_attempted))
+            raise ce
+        # Autospawn is however not guaranteed to start the server. The server
+        # will decide, based on it's configuration, whether to honor the request.
+        try:
+            self._server_spawn(candidates[spawn_index], spawn_ip_address)
+        except SpawnError as se:
+            ce.set_additional_exception(se)
+            raise ce
+        self._conn = _SSIP_Connection(ip_address=spawn_ip_address,
+                                      **candidates[spawn_index])
 
     def _initialize_connection(self, user, name, component):
         """Initialize connection -- Set client name, get id, register callbacks etc."""
