@@ -140,20 +140,6 @@ Arguments:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;to&nbsp;start&nbsp;the&nbsp;server&nbsp;if&nbsp;it&nbsp;determines&nbsp;its&nbsp;not&nbsp;already<br>
 &nbsp;&nbsp;&nbsp;&nbsp;running&nbsp;or&nbsp;not<br>
 &nbsp;<br>
-Deprecated&nbsp;arguments:<br>
-&nbsp;&nbsp;socket_path&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.UNIX_SOCKET,&nbsp;socket<br>
-&nbsp;&nbsp;&nbsp;&nbsp;path&nbsp;in&nbsp;filesystem.&nbsp;By&nbsp;default,&nbsp;this&nbsp;is&nbsp;$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock<br>
-&nbsp;&nbsp;&nbsp;&nbsp;where&nbsp;$XDG_RUNTIME_DIR&nbsp;is&nbsp;determined&nbsp;using&nbsp;the&nbsp;XDG&nbsp;Base&nbsp;Directory<br>
-&nbsp;&nbsp;&nbsp;&nbsp;Specification.<br>
-&nbsp;&nbsp;host&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.INET_SOCKET,&nbsp;server&nbsp;hostname<br>
-&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;IP&nbsp;address&nbsp;as&nbsp;a&nbsp;string.&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;default&nbsp;value&nbsp;is<br>
-&nbsp;&nbsp;&nbsp;&nbsp;taken&nbsp;from&nbsp;SPEECHD_HOST&nbsp;environment&nbsp;variable&nbsp;(if&nbsp;it<br>
-&nbsp;&nbsp;&nbsp;&nbsp;exists)&nbsp;or&nbsp;from&nbsp;the&nbsp;DEFAULT_HOST&nbsp;attribute&nbsp;of&nbsp;this&nbsp;class.<br>
-&nbsp;&nbsp;port&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.INET_SOCKET&nbsp;method,&nbsp;server<br>
-&nbsp;&nbsp;&nbsp;&nbsp;port&nbsp;as&nbsp;number&nbsp;or&nbsp;None.&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;default&nbsp;value&nbsp;is<br>
-&nbsp;&nbsp;&nbsp;&nbsp;taken&nbsp;from&nbsp;SPEECHD_PORT&nbsp;environment&nbsp;variable&nbsp;(if&nbsp;it<br>
-&nbsp;&nbsp;&nbsp;&nbsp;exists)&nbsp;or&nbsp;from&nbsp;the&nbsp;DEFAULT_PORT&nbsp;attribute&nbsp;of&nbsp;this&nbsp;class.<br>
-&nbsp;<br>
 For&nbsp;more&nbsp;information&nbsp;on&nbsp;client&nbsp;identification&nbsp;strings&nbsp;see&nbsp;Speech<br>
 Dispatcher&nbsp;documentation.</span></dd></dl>
 
@@ -555,10 +541,7 @@ Data and other attributes defined here:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;component='default',<br>
 &nbsp;&nbsp;&nbsp;&nbsp;user='unknown',<br>
 &nbsp;&nbsp;&nbsp;&nbsp;address=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;autospawn=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;host=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;port=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;socket_path=None<br>
+&nbsp;&nbsp;&nbsp;&nbsp;autospawn=None<br>
 )<br>
 &nbsp;<br>
 Basic&nbsp;Speech&nbsp;Dispatcher&nbsp;client&nbsp;interface.<br>
@@ -590,10 +573,7 @@ c.<a href="#SSIPClient-speak">speak</a>("hello,&nbsp;world!")<br>&nbsp;</span></
     component='default',
     user='unknown',
     address=None,
-    autospawn=None,
-    host=None,
-    port=None,
-    socket_path=None
+    autospawn=None
 )</dt><dd><span class="code">Initialize&nbsp;the&nbsp;instance&nbsp;and&nbsp;connect&nbsp;to&nbsp;the&nbsp;server.<br>
 &nbsp;<br>
 Arguments:<br>
@@ -608,20 +588,6 @@ Arguments:<br>
 &nbsp;&nbsp;autospawn&nbsp;--&nbsp;a&nbsp;flag&nbsp;to&nbsp;specify&nbsp;whether&nbsp;the&nbsp;library&nbsp;should<br>
 &nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;to&nbsp;start&nbsp;the&nbsp;server&nbsp;if&nbsp;it&nbsp;determines&nbsp;its&nbsp;not&nbsp;already<br>
 &nbsp;&nbsp;&nbsp;&nbsp;running&nbsp;or&nbsp;not<br>
-&nbsp;<br>
-Deprecated&nbsp;arguments:<br>
-&nbsp;&nbsp;socket_path&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.UNIX_SOCKET,&nbsp;socket<br>
-&nbsp;&nbsp;&nbsp;&nbsp;path&nbsp;in&nbsp;filesystem.&nbsp;By&nbsp;default,&nbsp;this&nbsp;is&nbsp;$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock<br>
-&nbsp;&nbsp;&nbsp;&nbsp;where&nbsp;$XDG_RUNTIME_DIR&nbsp;is&nbsp;determined&nbsp;using&nbsp;the&nbsp;XDG&nbsp;Base&nbsp;Directory<br>
-&nbsp;&nbsp;&nbsp;&nbsp;Specification.<br>
-&nbsp;&nbsp;host&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.INET_SOCKET,&nbsp;server&nbsp;hostname<br>
-&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;IP&nbsp;address&nbsp;as&nbsp;a&nbsp;string.&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;default&nbsp;value&nbsp;is<br>
-&nbsp;&nbsp;&nbsp;&nbsp;taken&nbsp;from&nbsp;SPEECHD_HOST&nbsp;environment&nbsp;variable&nbsp;(if&nbsp;it<br>
-&nbsp;&nbsp;&nbsp;&nbsp;exists)&nbsp;or&nbsp;from&nbsp;the&nbsp;DEFAULT_HOST&nbsp;attribute&nbsp;of&nbsp;this&nbsp;class.<br>
-&nbsp;&nbsp;port&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.INET_SOCKET&nbsp;method,&nbsp;server<br>
-&nbsp;&nbsp;&nbsp;&nbsp;port&nbsp;as&nbsp;number&nbsp;or&nbsp;None.&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;default&nbsp;value&nbsp;is<br>
-&nbsp;&nbsp;&nbsp;&nbsp;taken&nbsp;from&nbsp;SPEECHD_PORT&nbsp;environment&nbsp;variable&nbsp;(if&nbsp;it<br>
-&nbsp;&nbsp;&nbsp;&nbsp;exists)&nbsp;or&nbsp;from&nbsp;the&nbsp;DEFAULT_PORT&nbsp;attribute&nbsp;of&nbsp;this&nbsp;class.<br>
 &nbsp;<br>
 For&nbsp;more&nbsp;information&nbsp;on&nbsp;client&nbsp;identification&nbsp;strings&nbsp;see&nbsp;Speech<br>
 Dispatcher&nbsp;documentation.</span></dd></dl>
@@ -1287,16 +1253,7 @@ Data descriptors inherited from <a href="builtins.html#BaseException">builtins.B
 <td class="section-title" colspan=3>&nbsp;<br><a name="Speaker">class <strong>Speaker</strong></a>(<a href="speechd.client.html#SSIPClient">SSIPClient</a>)</td></tr>
     
 <tr><td class="decor title-decor" rowspan=2><span class="code">&nbsp;&nbsp;&nbsp;</span></td>
-<td class="decor title-decor" colspan=2><span class="code"><a href="#Speaker">Speaker</a>(<br>
-&nbsp;&nbsp;&nbsp;&nbsp;name,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;component='default',<br>
-&nbsp;&nbsp;&nbsp;&nbsp;user='unknown',<br>
-&nbsp;&nbsp;&nbsp;&nbsp;address=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;autospawn=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;host=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;port=None,<br>
-&nbsp;&nbsp;&nbsp;&nbsp;socket_path=None<br>
-)<br>
+<td class="decor title-decor" colspan=2><span class="code"><a href="#Speaker">Speaker</a>(name,&nbsp;component='default',&nbsp;user='unknown',&nbsp;address=None,&nbsp;autospawn=None)<br>
 &nbsp;<br>
 Extended&nbsp;Speech&nbsp;Dispatcher&nbsp;Interface.<br>
 &nbsp;<br>
@@ -1328,10 +1285,7 @@ Methods inherited from <a href="speechd.client.html#SSIPClient">SSIPClient</a>:<
     component='default',
     user='unknown',
     address=None,
-    autospawn=None,
-    host=None,
-    port=None,
-    socket_path=None
+    autospawn=None
 )</dt><dd><span class="code">Initialize&nbsp;the&nbsp;instance&nbsp;and&nbsp;connect&nbsp;to&nbsp;the&nbsp;server.<br>
 &nbsp;<br>
 Arguments:<br>
@@ -1346,20 +1300,6 @@ Arguments:<br>
 &nbsp;&nbsp;autospawn&nbsp;--&nbsp;a&nbsp;flag&nbsp;to&nbsp;specify&nbsp;whether&nbsp;the&nbsp;library&nbsp;should<br>
 &nbsp;&nbsp;&nbsp;&nbsp;try&nbsp;to&nbsp;start&nbsp;the&nbsp;server&nbsp;if&nbsp;it&nbsp;determines&nbsp;its&nbsp;not&nbsp;already<br>
 &nbsp;&nbsp;&nbsp;&nbsp;running&nbsp;or&nbsp;not<br>
-&nbsp;<br>
-Deprecated&nbsp;arguments:<br>
-&nbsp;&nbsp;socket_path&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.UNIX_SOCKET,&nbsp;socket<br>
-&nbsp;&nbsp;&nbsp;&nbsp;path&nbsp;in&nbsp;filesystem.&nbsp;By&nbsp;default,&nbsp;this&nbsp;is&nbsp;$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock<br>
-&nbsp;&nbsp;&nbsp;&nbsp;where&nbsp;$XDG_RUNTIME_DIR&nbsp;is&nbsp;determined&nbsp;using&nbsp;the&nbsp;XDG&nbsp;Base&nbsp;Directory<br>
-&nbsp;&nbsp;&nbsp;&nbsp;Specification.<br>
-&nbsp;&nbsp;host&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.INET_SOCKET,&nbsp;server&nbsp;hostname<br>
-&nbsp;&nbsp;&nbsp;&nbsp;or&nbsp;IP&nbsp;address&nbsp;as&nbsp;a&nbsp;string.&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;default&nbsp;value&nbsp;is<br>
-&nbsp;&nbsp;&nbsp;&nbsp;taken&nbsp;from&nbsp;SPEECHD_HOST&nbsp;environment&nbsp;variable&nbsp;(if&nbsp;it<br>
-&nbsp;&nbsp;&nbsp;&nbsp;exists)&nbsp;or&nbsp;from&nbsp;the&nbsp;DEFAULT_HOST&nbsp;attribute&nbsp;of&nbsp;this&nbsp;class.<br>
-&nbsp;&nbsp;port&nbsp;--&nbsp;for&nbsp;<a href="#CommunicationMethod">CommunicationMethod</a>.INET_SOCKET&nbsp;method,&nbsp;server<br>
-&nbsp;&nbsp;&nbsp;&nbsp;port&nbsp;as&nbsp;number&nbsp;or&nbsp;None.&nbsp;&nbsp;If&nbsp;None,&nbsp;the&nbsp;default&nbsp;value&nbsp;is<br>
-&nbsp;&nbsp;&nbsp;&nbsp;taken&nbsp;from&nbsp;SPEECHD_PORT&nbsp;environment&nbsp;variable&nbsp;(if&nbsp;it<br>
-&nbsp;&nbsp;&nbsp;&nbsp;exists)&nbsp;or&nbsp;from&nbsp;the&nbsp;DEFAULT_PORT&nbsp;attribute&nbsp;of&nbsp;this&nbsp;class.<br>
 &nbsp;<br>
 For&nbsp;more&nbsp;information&nbsp;on&nbsp;client&nbsp;identification&nbsp;strings&nbsp;see&nbsp;Speech<br>
 Dispatcher&nbsp;documentation.</span></dd></dl>
