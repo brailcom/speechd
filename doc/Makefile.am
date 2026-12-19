@@ -36,7 +36,7 @@ speech_dispatcher_cs_TEXINFOS = gpl.texi fdl.texi speech-dispatcher-cs.texi
 ssip_TEXINFOS = gpl.texi fdl.texi
 
 # Writes the HTML documentation of the module given as argument
-PYDOC = pydoc3 -w
+PYDOC = $(PYTHON) -m pydoc -w
 
 speechd.client.html: $(top_srcdir)/src/api/python/speechd/client.py
 	PYTHONPATH=$(top_builddir)/src/api/python $(PYDOC) speechd.client
