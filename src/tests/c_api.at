@@ -24,6 +24,9 @@ AT_CLEANUP
 
 AT_SETUP([c_api])
 
+# These tests connect to a server, starting one if needed
+AT_KEYWORDS([server])
+
 AT_KEYWORDS([clibrary])
 AT_CHECK([${abs_builddir}/clibrary], [0], [ignore])
 
