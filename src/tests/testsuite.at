@@ -19,6 +19,7 @@ AT_INIT
 AT_COPYRIGHT([Copyright (C) 2010 Brailcom, o.p.s.])
 AT_TESTED([$PYTHON])
 
+# Keep sorted in byte order, as "LC_ALL=C sort" does.
 m4_include([c_api.at])
-m4_include([python_module.at])
 m4_include([generic_module.at])
+m4_include([python_module.at])

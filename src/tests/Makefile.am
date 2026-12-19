@@ -43,7 +43,11 @@ atconfig: $(top_builddir)/config.status
 AUTOM4TE = autom4te
 AUTOTEST = $(AUTOM4TE) --language=autotest
 
-TESTSUITE_AT = c_api.at python_module.at generic_module.at
+# Keep sorted in byte order, as "LC_ALL=C sort" does.
+TESTSUITE_AT = \
+	c_api.at \
+	generic_module.at \
+	python_module.at
 TESTSUITE = ./testsuite
 $(TESTSUITE): package.m4 testsuite.at $(TESTSUITE_AT)
 	$(AUTOTEST) -I '$(srcdir)' -o $@.tmp $@.at
