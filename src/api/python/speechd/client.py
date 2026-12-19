@@ -510,7 +510,7 @@ class SSIPClient(object):
     def __init__(self, name, component='default', user='unknown', address=None,
                  autospawn=None,
                  # Deprecated ->
-                 host=None, port=None, method=None, socket_path=None):
+                 host=None, port=None, socket_path=None):
         """Initialize the instance and connect to the server.
 
         Arguments:
@@ -527,8 +527,6 @@ class SSIPClient(object):
             running or not
 
         Deprecated arguments:
-          method -- communication method to use, one of the constants defined in class
-            CommunicationMethod
           socket_path -- for CommunicationMethod.UNIX_SOCKET, socket
             path in filesystem. By default, this is $XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
             where $XDG_RUNTIME_DIR is determined using the XDG Base Directory
@@ -573,8 +571,6 @@ class SSIPClient(object):
             # Prefer old (deprecated) function arguments, but if
             # not specified and old (deprecated) environment variable
             # is set, use the value of the environment variable
-            if method:
-                connection_args['method'] = method
             if port:
                 connection_args['port'] = port
             elif env_speechd_port:
