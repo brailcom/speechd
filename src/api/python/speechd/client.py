@@ -508,9 +508,7 @@ class SSIPClient(object):
     """Default name of the communication unix socket"""
     
     def __init__(self, name, component='default', user='unknown', address=None,
-                 autospawn=None,
-                 # Deprecated ->
-                 host=None, port=None, method=None, socket_path=None):
+                 autospawn=None):
         """Initialize the instance and connect to the server.
 
         Arguments:
@@ -526,22 +524,6 @@ class SSIPClient(object):
             try to start the server if it determines its not already
             running or not
 
-        Deprecated arguments:
-          method -- communication method to use, one of the constants defined in class
-            CommunicationMethod
-          socket_path -- for CommunicationMethod.UNIX_SOCKET, socket
-            path in filesystem. By default, this is $XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
-            where $XDG_RUNTIME_DIR is determined using the XDG Base Directory
-            Specification.
-          host -- for CommunicationMethod.INET_SOCKET, server hostname
-            or IP address as a string.  If None, the default value is
-            taken from SPEECHD_HOST environment variable (if it
-            exists) or from the DEFAULT_HOST attribute of this class.
-          port -- for CommunicationMethod.INET_SOCKET method, server
-            port as number or None.  If None, the default value is
-            taken from SPEECHD_PORT environment variable (if it
-            exists) or from the DEFAULT_PORT attribute of this class.
-         
         For more information on client identification strings see Speech
         Dispatcher documentation.
         """
@@ -560,29 +542,6 @@ class SSIPClient(object):
 
         if _address:
             connection_args.update(self._connection_arguments_from_address(_address))
-        # Respect the old (deprecated) key arguments and environment variables
-        # TODO: Remove this section in 0.8 release
-        else:
-            # Read the environment variables
-            env_speechd_host = os.environ.get("SPEECHD_HOST")
-            try:
-                env_speechd_port = int(os.environ.get("SPEECHD_PORT"))
-            except:
-                env_speechd_port = None
-            env_speechd_socket_path = os.environ.get("SPEECHD_SOCKET")
-            # Prefer old (deprecated) function arguments, but if
-            # not specified and old (deprecated) environment variable
-            # is set, use the value of the environment variable
-            if method:
-                connection_args['method'] = method
-            if port:
-                connection_args['port'] = port
-            elif env_speechd_port:
-                connection_args['port'] = env_speechd_port
-            if socket_path:
-                connection_args['socket_path'] = socket_path
-            elif env_speechd_socket_path:
-                connection_args['socket_path'] = env_speechd_socket_path
         self._connect_with_autospawn(connection_args, autospawn)
         self._initialize_connection(user, name, component)
 
