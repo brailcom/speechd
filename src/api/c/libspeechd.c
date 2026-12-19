@@ -59,9 +59,6 @@
 /* Unless there is an fatal error, it doesn't print anything */
 #define SPD_FATAL(msg) { printf("Fatal error (libspeechd) [%s:%d]:"msg, __FILE__, __LINE__); fflush(stdout); exit(EXIT_FAILURE); }
 
-/* The default list of server addresses */
-#define SPD_DEFAULT_SERVER_ADDRESSES "unix_socket"
-
 /* --------------  Private functions headers ------------------------*/
 
 #ifdef LIBSPEECHD_DEBUG
@@ -301,7 +298,10 @@ static const char *_check_host(const char *host)
 /* Parses text, which must not be NULL: one address in the syntax of
    SPEECHD_ADDRESS, coming from source (named in error messages).
    Validates it, and returns the address, or NULL with the reason in
-   *error. */
+   *error.
+   Keep the rules in sync with build-aux/check-server-addresses, which
+   checks the default list, and with the Python client, which parses
+   addresses too. */
 static SPDConnectionAddress *_parse_address(const char *text,
 					    const char *source,
 					    char **error)

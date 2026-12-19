@@ -1393,7 +1393,9 @@ unix_socket:/run/speech-dispatcher/speechd.sock,unix_socket
 Clients try the address of @var{SPEECHD_ADDRESS} alone if it is set, and
 then do not read @var{SPEECHD_ADDRESSES}.  Otherwise they try, in order,
 the addresses of @var{SPEECHD_ADDRESSES}, or, if it is not set either,
-those of the default list, @code{unix_socket}, which the C function
+those of the default list chosen when building Speech Dispatcher
+(@code{configure --with-default-server-addresses}, @code{unix_socket} by
+default), which the C function
 @code{spd_get_default_server_addresses} returns; they connect to the
 first one that accepts.  When none accepts, autospawn starts a server at
 the address of @var{SPEECHD_ADDRESS}, or else at the first element of
@@ -1632,14 +1634,15 @@ this to NULL lets libspeechd try the default addresses in order (as reported by
 @code{spd_get_server_addresses}) and connect to the first one that accepts: the
 address given by the @code{SPEECHD_ADDRESS} environment variable alone if it is
 set, else the comma-separated addresses given by the @code{SPEECHD_ADDRESSES}
-environment variable if it is set, else those of the default list,
-@code{unix_socket}, which @code{spd_get_default_server_addresses} returns.  Each
-address has the syntax of @code{SPEECHD_ADDRESS}; @code{unix_socket} alone
-designates the per-user socket.  An invalid element of a list is skipped; if no
-address accepts, the error message gives the reason for each address skipped or
-tried.  Autospawn, if enabled, starts a server at the address of
-@code{SPEECHD_ADDRESS}, or else at the first element of the list in use
-(@code{SPEECHD_ADDRESSES} or the default list) that is exactly
+environment variable if it is set, else those of the default list chosen when
+building libspeechd (@code{configure --with-default-server-addresses},
+@code{unix_socket} by default), which @code{spd_get_default_server_addresses}
+returns.  Each address has the syntax of @code{SPEECHD_ADDRESS};
+@code{unix_socket} alone designates the per-user socket.  An invalid element of
+a list is skipped; if no address accepts, the error message gives the reason for
+each address skipped or tried.  Autospawn, if enabled, starts a server at the
+address of @code{SPEECHD_ADDRESS}, or else at the first element of the list in
+use (@code{SPEECHD_ADDRESSES} or the default list) that is exactly
 @code{unix_socket}, and nowhere if there is none.  When @code{address} is given,
 autospawn starts a server there.  @code{spd_get_default_address}, which reports
 only the first address, is deprecated.
@@ -1689,10 +1692,11 @@ freed with @code{free}.
 @deffn {C API function} {const char*} spd_get_default_server_addresses(void)
 @findex spd_get_default_server_addresses()
 
-Returns the default list of server addresses, as a comma-separated string.  This
-is the list that @code{spd_open2} tries when neither @code{SPEECHD_ADDRESS} nor
-@code{SPEECHD_ADDRESSES} is set, and it is returned whether they are set or not.
-The string is static and must not be freed.
+Returns the default list of server addresses, chosen when building libspeechd
+(@code{configure --with-default-server-addresses}), as a comma-separated string.
+This is the list that @code{spd_open2} tries when neither @code{SPEECHD_ADDRESS}
+nor @code{SPEECHD_ADDRESSES} is set, and it is returned whether they are set or
+not. The string is static and must not be freed.
 
 @end deffn
 

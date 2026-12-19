@@ -115,7 +115,8 @@ SPDConnectionAddress *spd_get_default_address(char **error);
    - the address of SPEECHD_ADDRESS alone if set and not empty,
    - else the elements of SPEECHD_ADDRESSES (comma-separated) if set and
      not empty,
-   - else those of the default list, unix_socket.
+   - else those of the default list chosen at build time (unix_socket
+     by default).
    An invalid element of a list is skipped. If invalid_addresses is not
    NULL, *invalid_addresses is set to a NULL-terminated array of
    messages, one for each element skipped, giving the element and the
@@ -132,9 +133,10 @@ SPDConnectionAddress **spd_get_server_addresses(char ***invalid_addresses,
 						char **error);
 void spd_free_invalid_addresses(char **invalid_addresses);
 
-/* The default list of server addresses, as a comma-separated string,
-   whatever the environment variables. The string is static: do not free
-   it. */
+/* The default list of server addresses chosen at build time (configure
+   --with-default-server-addresses, unix_socket by default), as a
+   comma-separated string, whatever the environment variables. The string
+   is static: do not free it. */
 const char *spd_get_default_server_addresses(void);
 SPDConnection *spd_open(const char *client_name, const char *connection_name,
 			const char *user_name, SPDConnectionMode mode);

@@ -24,7 +24,9 @@ AT_CLEANUP
 
 # libspeechd and the Python client each have their own parser of server
 # addresses: they must accept the same ones, and refuse the others with
-# the same messages.
+# the same messages. The script by which configure checks the default
+# list has its own messages, but must accept and refuse the same
+# addresses, but for the few that only the script refuses.
 AT_SETUP([address rules])
 AT_KEYWORDS([addresses python client])
 max=$MAX_UNIX_SOCKET_PATH_LENGTH
@@ -75,9 +77,6 @@ valid "inet_socket:192.168.0.34:65535"
 valid "inet_socket:255.255.255.255:1"
 valid "inet_socket:0.0.0.0:1"
 valid "inet_socket:1.example.org:1"
-valid "unix_socket:test.sock"
-valid "unix_socket:/run/test.sock "
-valid "inet_socket:localhost " "inet_socket:localhost :6560"
 invalid "Unknown or unsupported communication method" " unix_socket"
 invalid "Unknown or unsupported communication method" "unix_socket "
 invalid "Unknown or unsupported communication method" "tcp"
@@ -122,11 +121,29 @@ invalid "Unknown or unsupported communication method" "unix_socket, inet_socket"
 invalid "Unknown or unsupported communication method" "unix_socket,tcp" "tcp"
 ) >lists
 
-cat rules lists >expout
+# Refused by the script
+(
+valid "unix_socket:test.sock"
+valid "unix_socket:/run/test.sock "
+valid "inet_socket:localhost " "inet_socket:localhost :6560"
+) >strict
+
+cat rules lists strict >expout
 AT_CHECK([while IFS='|' read -r address rule; do
   message=`"$abs_builddir/addresses" --parse "$address"`
   echo "$address|$message"
 done <expout], [0], [expout])
+
+(sed 's/|valid: .*/|valid/; /|valid$/!s/|.*/|invalid/' rules lists; sed 's/|.*/|invalid/' strict) >expout
+AT_CHECK([while IFS='|' read -r address rule; do
+  if $SHELL "$abs_top_srcdir/build-aux/check-server-addresses" $max "$address" 2>/dev/null
+  then echo "$address|valid"
+  else echo "$address|invalid"
+  fi
+done <expout], [0], [expout])
+# An empty variable is the same as an unset one for clients, but an empty
+# list has no meaning for the script
+AT_CHECK([$SHELL "$abs_top_srcdir/build-aux/check-server-addresses" $max ""], [1], [], [ignore])
 
 AT_DATA([parse.py], [[import os
 import sys
@@ -155,7 +172,7 @@ for line in sys.stdin.buffer:
     sys.stdout.buffer.write(os.fsencode("%s|%s\n" % (address, parse(address))))
 ]])
 if test "x$TEST_PYTHON_ENABLED" = xyes; then
-  sed 's/in SPEECHD_ADDRESSES:/in SPEECHD_ADDRESS:/' rules >expout
+  sed 's/in SPEECHD_ADDRESSES:/in SPEECHD_ADDRESS:/' rules strict >expout
   SPD_USE_PYTHON_CLIENT
   AT_CHECK(["$PYTHON" parse.py <expout], [0], [expout])
 fi

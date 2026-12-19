@@ -640,8 +640,9 @@ AC_ARG_WITH([default-audio-method],
 AC_SUBST([default_audio_method])
 
 # The maximum length of a Unix socket path, without its final null byte,
-# for libspeechd and the Python client. AC_COMPUTE_INT only compiles, so
-# it gives the value of the target when cross-compiling.
+# for libspeechd, the Python client, and the check of the default
+# addresses below. AC_COMPUTE_INT only compiles, so it gives the value
+# of the target when cross-compiling.
 AC_COMPUTE_INT([MAX_UNIX_SOCKET_PATH_LENGTH],
 	[sizeof(((struct sockaddr_un *)0)->sun_path) - 1],
 	[#include <sys/un.h>],
@@ -649,6 +650,21 @@ AC_COMPUTE_INT([MAX_UNIX_SOCKET_PATH_LENGTH],
 AC_SUBST([MAX_UNIX_SOCKET_PATH_LENGTH])
 AC_DEFINE_UNQUOTED([MAX_UNIX_SOCKET_PATH_LENGTH], [$MAX_UNIX_SOCKET_PATH_LENGTH],
 	[Maximum length of a Unix socket path, without its final null byte])
+
+m4_define([DEFAULT_SERVER_ADDRESSES], [unix_socket])
+AC_ARG_WITH([default-server-addresses],
+	[AS_HELP_STRING([--with-default-server-addresses=<list>],
+		[comma-separated server addresses that clients try in order when neither SPEECHD_ADDRESS nor SPEECHD_ADDRESSES is set (default: ]DEFAULT_SERVER_ADDRESSES[, the per-user socket)])],
+	[SPD_DEFAULT_SERVER_ADDRESSES="$withval"],
+	[SPD_DEFAULT_SERVER_ADDRESSES=DEFAULT_SERVER_ADDRESSES])
+AS_IF([test "x$SPD_DEFAULT_SERVER_ADDRESSES" = "xyes" || test "x$SPD_DEFAULT_SERVER_ADDRESSES" = "xno" || test -z "$SPD_DEFAULT_SERVER_ADDRESSES"],
+	[AC_MSG_ERROR([--with-default-server-addresses needs a list of addresses])])
+AS_IF([spd_error=`$SHELL "$srcdir/build-aux/check-server-addresses" "$MAX_UNIX_SOCKET_PATH_LENGTH" "$SPD_DEFAULT_SERVER_ADDRESSES" 2>&1`],
+	[],
+	[AC_MSG_ERROR([invalid --with-default-server-addresses: $spd_error])])
+AC_SUBST([SPD_DEFAULT_SERVER_ADDRESSES])
+AC_DEFINE_UNQUOTED([SPD_DEFAULT_SERVER_ADDRESSES], ["$SPD_DEFAULT_SERVER_ADDRESSES"],
+	[Default list of server addresses, separated by commas])
 
 # We'll build these modules:
 AC_SUBST([audio_dlopen])
@@ -829,3 +845,4 @@ AC_OUTPUT
 AC_MSG_NOTICE([output modules to be built are $output_modules])
 AC_MSG_NOTICE([audio methods to be built are $audio_methods])
 AC_MSG_NOTICE([Default audio method is $default_audio_method])
+AC_MSG_NOTICE([Default server addresses are $SPD_DEFAULT_SERVER_ADDRESSES])

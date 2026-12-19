@@ -367,8 +367,9 @@ int main(int argc, char *argv[])
 			   NULL, NULL);
 		check_list("tcp", "unix_socket", NULL, NULL,
 			   "in SPEECHD_ADDRESS: 'tcp'");
-		/* The default list, unix_socket */
-		check_list(NULL, NULL, user_only, NULL, NULL);
+		/* The default list, unix_socket unless configured otherwise */
+		if (!strcmp(spd_get_default_server_addresses(), "unix_socket"))
+			check_list(NULL, NULL, user_only, NULL, NULL);
 		/* An empty variable is the same as an unset one */
 		check_list("", "unix_socket:/run/test.sock", system_only,
 			   NULL, NULL);
