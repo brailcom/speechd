@@ -16,7 +16,7 @@
 #
 
 if HAVE_PYTHON
-html-local: speechd.client.html
+html-local: $(srcdir)/speechd.client.html
 endif
 
 ALL_TARGETS =
@@ -35,10 +35,11 @@ speech_dispatcher_TEXINFOS = gpl.texi fdl.texi speech-dispatcher.texi
 speech_dispatcher_cs_TEXINFOS = gpl.texi fdl.texi speech-dispatcher-cs.texi
 ssip_TEXINFOS = gpl.texi fdl.texi
 
-# Writes the HTML documentation of the module given as argument
-PYDOC = $(PYTHON) $(srcdir)/pydoc-html.py $(abs_top_builddir)
+# Writes the HTML documentation of the module given as argument in
+# $(srcdir), where it is committed
+PYDOC = $(PYTHON) $(srcdir)/pydoc-html.py $(top_builddir) $(srcdir)
 
-speechd.client.html: $(top_srcdir)/src/api/python/speechd/client.py $(srcdir)/pydoc-html.py
+$(srcdir)/speechd.client.html: $(top_srcdir)/src/api/python/speechd/client.py $(srcdir)/pydoc-html.py
 	PYTHONPATH=$(top_builddir)/src/api/python $(PYDOC) speechd.client
 	sed -i -e 's_</title>_</title><style>$(shell cat $(srcdir)/pydoc.css)</style>_' $@
 

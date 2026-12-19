@@ -15,14 +15,14 @@
 
 """Write the HTML documentation of a module, as "pydoc3 -w" does.
 
-Usage: pydoc-html.py TOP_DIR MODULE
+Usage: pydoc-html.py TOP_DIR OUT_DIR MODULE
 
-The page links to the module's source file by its path relative to
-TOP_DIR, seen from the doc directory, where pydoc writes its absolute
-path. The absolute path depends on the machine that generated the
-page, so that the committed page would change with each developer who
-regenerates it. pydoc has no option for this: the link is made by
-HTMLDoc.filelink, which is redefined here.
+The page is written in OUT_DIR. It links to the module's source file
+by its path relative to TOP_DIR, seen from the doc directory, where
+pydoc writes its absolute path. The absolute path depends on the
+machine that generated the page, so that the committed page would
+change with each developer who regenerates it. pydoc has no option for
+this: the link is made by HTMLDoc.filelink, which is redefined here.
 """
 
 import os
@@ -34,13 +34,18 @@ class RelativeHTMLDoc(pydoc.HTMLDoc):
 
     def __init__(self, top_dir):
         super().__init__()
-        self._top_dir = top_dir
+        # Absolute, since the current directory changes
+        self._top_dir = os.path.abspath(top_dir)
 
     def filelink(self, url, path):
         path = os.path.relpath(path, self._top_dir)
         return '<a href="../%s">%s</a>' % (path, path)
 
 
-top_dir, module = sys.argv[1:]
+top_dir, out_dir, module = sys.argv[1:]
 pydoc.html = RelativeHTMLDoc(top_dir)
+# Import the module before changing directory: its search path may be
+# relative
+module, name = pydoc.resolve(module)
+os.chdir(out_dir)
 pydoc.writedoc(module)
