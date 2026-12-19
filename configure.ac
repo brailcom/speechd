@@ -779,6 +779,9 @@ if test "x$use_libsystemd" = xyes ; then
 fi
 AM_CONDITIONAL([USE_LIBSYSTEMD], [test "x$use_libsystemd" = "xyes"])
 
+# The HTML documentation is committed: only the maintainer's system
+# generates it, so that other builds do not modify the committed files
+# (brailcom/speechd#753).
 AM_CONDITIONAL(BUILD_HTML_DOC, [test "$EMAIL" = samuel.thibault@ens-lyon.org])
 
 AC_CONFIG_FILES([Makefile

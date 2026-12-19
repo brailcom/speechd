@@ -15,12 +15,13 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 
+if HAVE_PYTHON
+html-local: speechd.client.html
+endif
+
 ALL_TARGETS =
 if BUILD_HTML_DOC
 ALL_TARGETS += html
-endif
-if HAVE_PYTHON
-ALL_TARGETS += speechd.client.html
 endif
 
 all-local: $(ALL_TARGETS)
