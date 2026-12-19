@@ -15,13 +15,15 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 
+ALL_TARGETS =
 if BUILD_HTML_DOC
-all: html
+ALL_TARGETS += html
+endif
+if HAVE_PYTHON
+ALL_TARGETS += speechd.client.html
 endif
 
-if HAVE_PYTHON
-all: speechd.client.html
-endif
+all-local: $(ALL_TARGETS)
 
 MAKEINFOHTML = $(MAKEINFO) --html --no-split
 
