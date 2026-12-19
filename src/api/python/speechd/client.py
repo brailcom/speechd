@@ -99,9 +99,9 @@ class SSIPCommunicationError(SSIPError):
         msgs = []
         if self.description():
             msgs.append(self.description())
-        if self.original_exception:
+        if self.original_exception():
             msgs.append("Original error: " + str(self.original_exception()))
-        if self.additional_exception:
+        if self.additional_exception():
             msgs.append("Additional error: " + str(self.additional_exception()))
         return "\n".join(msgs)
 
@@ -176,10 +176,12 @@ class _SSIP_Connection(object):
         if communication_method == CommunicationMethod.UNIX_SOCKET:
             socket_family = socket.AF_UNIX
             socket_connect_args = socket_path
+            location = socket_path
         elif communication_method == CommunicationMethod.INET_SOCKET:
             assert host and port
             socket_family = socket.AF_INET
             socket_connect_args = (socket.gethostbyname(host), port)
+            location = "%s:%s" % (host, port)
         else:
             raise ValueError("Unsupported communication method")
 
@@ -188,7 +190,8 @@ class _SSIP_Connection(object):
             self._socket.connect(socket_connect_args)
         except socket.error as ex:
             raise SSIPCommunicationError("Can't open socket using method "
-                                         + communication_method,
+                                         + communication_method
+                                         + " at " + location,
                                          original_exception = ex)
 
         self._buffer = b""

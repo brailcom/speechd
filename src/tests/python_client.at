@@ -1,0 +1,78 @@
+# python_client.at - Python client (speechd package) tests
+#
+# This is free software; you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2, or (at your option)
+# any later version.
+#
+# This software is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+AT_BANNER([Python client])
+
+AT_SETUP([Python client connection error, Unix socket])
+AT_KEYWORDS([python client])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+
+AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
+LC_ALL=C \
+PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+PYTHONPATH="$test_pythonpath" \
+"$PYTHON" - <<'PY'
+import speechd
+
+try:
+    speechd.SSIPClient("test",
+                       address="unix_socket:/nonexistent/speechd.sock",
+                       autospawn=False)
+except speechd.SSIPCommunicationError as e:
+    print(e)
+else:
+    raise SystemExit("connected to a nonexistent socket")
+PY
+]], [0], [[Can't open socket using method unix_socket at /nonexistent/speechd.sock
+Original error: [Errno 2] No such file or directory
+]], [])
+
+AT_CLEANUP
+
+AT_SETUP([Python client connection error, inet socket])
+AT_KEYWORDS([python client])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+
+AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
+LC_ALL=C \
+PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+PYTHONPATH="$test_pythonpath" \
+"$PYTHON" - <<'PY'
+import socket
+import speechd
+
+# A bound socket that does not listen refuses connections, on a port
+# that no other program uses. Only the description is printed: the
+# number of ECONNREFUSED in the original error differs between systems.
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.bind(("127.0.0.1", 0))
+port = sock.getsockname()[1]
+try:
+    speechd.SSIPClient("test",
+                       address="inet_socket:127.0.0.1:%d" % port,
+                       autospawn=False)
+except speechd.SSIPCommunicationError as e:
+    print(e.description().replace(":%d" % port, ":PORT"))
+else:
+    raise SystemExit("connected to a socket that does not listen")
+PY
+]], [0], [[Can't open socket using method inet_socket at 127.0.0.1:PORT
+]], [])
+
+AT_CLEANUP
