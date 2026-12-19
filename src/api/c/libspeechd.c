@@ -59,6 +59,9 @@
 /* Unless there is an fatal error, it doesn't print anything */
 #define SPD_FATAL(msg) { printf("Fatal error (libspeechd) [%s:%d]:"msg, __FILE__, __LINE__); fflush(stdout); exit(EXIT_FAILURE); }
 
+/* The default list of server addresses */
+#define SPD_DEFAULT_SERVER_ADDRESSES "unix_socket"
+
 /* --------------  Private functions headers ------------------------*/
 
 #ifdef LIBSPEECHD_DEBUG
@@ -375,14 +378,156 @@ static SPDConnectionAddress *_parse_address(const char *text,
 	return address;
 }
 
-SPDConnectionAddress *spd_get_default_address(char **error)
+void SPDConnectionAddress__free_list(SPDConnectionAddress ** addresses)
+{
+	int i;
+
+	if (!addresses)
+		return;
+	for (i = 0; addresses[i] != NULL; i++)
+		SPDConnectionAddress__free(addresses[i]);
+	g_free(addresses);
+}
+
+void spd_free_invalid_addresses(char **invalid_addresses)
+{
+	g_strfreev(invalid_addresses);
+}
+
+/* Parses text, a comma-separated list of addresses coming from source,
+   and appends the valid ones to list. An empty or invalid element is
+   skipped, and the reason appended to invalid. Sets *spawn_index to the
+   index in list of the first element that is exactly "unix_socket",
+   the per-user socket, or to -1 if there is none. Spaces are not
+   stripped: they make the element invalid, or else appear in the error
+   message. */
+static void _append_addresses(GPtrArray * list, const char *text,
+			      const char *source, GPtrArray * invalid,
+			      int *spawn_index)
+{
+	gchar **items = g_strsplit(text, ",", 0);
+	SPDConnectionAddress *address;
+	char *err;
+	int i;
+
+	*spawn_index = -1;
+	for (i = 0; items[i] != NULL; i++) {
+		if (items[i][0] == '\0') {
+			g_ptr_array_add(invalid,
+					g_strdup_printf
+					("Empty element in %s: '%s'", source,
+					 text));
+			continue;
+		}
+		err = NULL;
+		address = _parse_address(items[i], source, &err);
+		if (!address) {
+			g_ptr_array_add(invalid, err);
+			continue;
+		}
+		if (*spawn_index < 0 && !strcmp(items[i], "unix_socket"))
+			*spawn_index = list->len;
+		g_ptr_array_add(list, address);
+	}
+	g_strfreev(items);
+}
+
+const char *spd_get_default_server_addresses(void)
+{
+	return SPD_DEFAULT_SERVER_ADDRESSES;
+}
+
+/* The addresses to try, as spd_get_server_addresses documents, the
+   invalid ones being appended to invalid. Also sets *source to where
+   they come from, and *spawn_index to the index of the one where
+   autospawn starts a server, or to -1 if there is none: SPEECHD_ADDRESS
+   if set, else the first element of the list that is exactly
+   "unix_socket", since a spawned server listens at the address of its own
+   configuration, by default the per-user socket, not at the one that the
+   client passes to it. */
+static SPDConnectionAddress **_get_server_addresses(GPtrArray * invalid,
+						    const char **source,
+						    int *spawn_index,
+						    char **error)
 {
 	const gchar *env_address = g_getenv("SPEECHD_ADDRESS");
+	const gchar *addresses;
+	GPtrArray *list = g_ptr_array_new();
+	SPDConnectionAddress *address;
 
-	if (_is_null_or_empty(env_address))
-		return _parse_address("unix_socket", "the default address",
-				      error);
-	return _parse_address(env_address, "SPEECHD_ADDRESS", error);
+	if (!_is_null_or_empty(env_address)) {
+		/* A single address, as before SPEECHD_ADDRESSES existed:
+		   if invalid, there is nothing else to try */
+		*source = "SPEECHD_ADDRESS";
+		address = _parse_address(env_address, *source, error);
+		if (!address) {
+			g_ptr_array_free(list, TRUE);
+			return NULL;
+		}
+		g_ptr_array_add(list, address);
+		*spawn_index = 0;
+	} else {
+		addresses = g_getenv("SPEECHD_ADDRESSES");
+		*source = "SPEECHD_ADDRESSES";
+		if (_is_null_or_empty(addresses)) {
+			addresses = SPD_DEFAULT_SERVER_ADDRESSES;
+			*source = "the default address list";
+		}
+		_append_addresses(list, addresses, *source, invalid,
+				  spawn_index);
+	}
+
+	if (list->len == 0) {
+		*error = g_strdup_printf("No valid server address in %s",
+					 *source);
+		g_ptr_array_free(list, TRUE);
+		return NULL;
+	}
+
+	g_ptr_array_add(list, NULL);
+	return (SPDConnectionAddress **) g_ptr_array_free(list, FALSE);
+}
+
+/* Turns invalid, an array of strings, into a NULL-terminated array, or
+   frees it if the caller does not want it */
+static void _return_invalid(GPtrArray * invalid, char ***invalid_addresses)
+{
+	if (invalid_addresses) {
+		g_ptr_array_add(invalid, NULL);
+		*invalid_addresses = (char **)g_ptr_array_free(invalid, FALSE);
+	} else {
+		g_ptr_array_free(invalid, TRUE);
+	}
+}
+
+SPDConnectionAddress **spd_get_server_addresses(char ***invalid_addresses,
+						char **error)
+{
+	GPtrArray *invalid = g_ptr_array_new_with_free_func(g_free);
+	SPDConnectionAddress **addresses;
+	const char *source;
+	int spawn_index;
+
+	addresses = _get_server_addresses(invalid, &source, &spawn_index,
+					  error);
+	_return_invalid(invalid, invalid_addresses);
+	return addresses;
+}
+
+SPDConnectionAddress *spd_get_default_address(char **error)
+{
+	SPDConnectionAddress **addresses =
+	    spd_get_server_addresses(NULL, error);
+	SPDConnectionAddress *first;
+	int i;
+
+	if (!addresses)
+		return NULL;
+	first = addresses[0];
+	for (i = 1; addresses[i] != NULL; i++)
+		SPDConnectionAddress__free(addresses[i]);
+	g_free(addresses);
+	return first;
 }
 
 static void _init_debug(void)
@@ -619,26 +764,35 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			 char **error_result)
 {
 	SPDConnection *connection = NULL;
-	SPDConnectionAddress *defaultAddress = NULL;
+	SPDConnectionAddress **defaultAddresses = NULL;
+	const SPDConnectionAddress *givenAddress[2] = { address, NULL };
+	const SPDConnectionAddress *const *candidates;
+	GPtrArray *invalid = g_ptr_array_new_with_free_func(g_free);
+	const char *source = NULL;	/* where the candidates come from */
 	char *set_client_name = NULL;
 	char *conn_name = NULL;
 	char *usr_name = NULL;
 	int ret;
-	int sock;
+	int sock = -1;
 	int tcp_no_delay = 1;
+	int i;
+	GString *failures = g_string_new(NULL);
 	gchar *failure;
-	SocketAddress sock_address = { 0 };
+	SocketAddress sock_address;
 
 	/* Autospawn related */
 	int spawn_err;
 	gchar *spawn_report = NULL;
+	int spawn_index = 0;	/* where to spawn, -1 for nowhere */
+	int spawn_result = 0;	/* what trying there returned */
+	SocketAddress spawn_address = { 0 };	/* kept to connect again */
 
 	_init_debug();
 
 	if (client_name == NULL) {
 		*error_result = strdup("ERROR: Client name not specified");
 		SPD_DBG(*error_result);
-		return NULL;
+		goto out;
 	}
 
 	if (user_name == NULL) {
@@ -653,17 +807,31 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 
 	if (address == NULL) {
 		char *err = NULL;
-		defaultAddress = spd_get_default_address(&err);
-		address = defaultAddress;
-		if (!address) {
+		defaultAddresses =
+		    _get_server_addresses(invalid, &source, &spawn_index, &err);
+		for (i = 0; i < invalid->len; i++) {
+			SPD_DBG("Skipped: %s",
+				(char *)g_ptr_array_index(invalid, i));
+			g_string_append_printf(failures, "%s%s",
+					       failures->len ? "; " : "",
+					       (char *)
+					       g_ptr_array_index(invalid, i));
+		}
+		if (!defaultAddresses) {
 			assert(err);
-			*error_result = err;
+			if (failures->len)
+				*error_result =
+				    g_strdup_printf("%s; %s", err,
+						    failures->str);
+			else
+				*error_result = g_strdup(err);
+			g_free(err);
 			SPD_DBG(*error_result);
 			goto out;
 		}
-	}
-
-	{
+		candidates =
+		    (const SPDConnectionAddress * const *)defaultAddresses;
+	} else {
 		char *err = NULL;
 		if (_validate_address(address, &err) < 0) {
 			*error_result = g_strdup_printf("Error: %s", err);
@@ -671,50 +839,87 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			SPD_DBG(*error_result);
 			goto out;
 		}
+		candidates = givenAddress;
 	}
 
-	/* Connect to server using the selected method */
-	if (_prepare_address(address, &sock_address, &failure) < 0) {
-		*error_result = strdup(failure);
+	/* Connect to the first candidate that accepts */
+	for (i = 0; candidates[i] != NULL; i++) {
+		if (_prepare_address(candidates[i], &sock_address, &failure) <
+		    0)
+			sock = -3;
+		else
+			sock = _connect_address(&sock_address, &failure);
+		SPD_DBG("Trying %s: %s", sock_address.description,
+			sock >= 0 ? "connected" : failure);
+		if (i == spawn_index) {
+			spawn_result = sock;
+			spawn_address = sock_address;
+		} else {
+			g_free(sock_address.description);
+		}
+		if (sock >= 0) {
+			address = candidates[i];
+			break;
+		}
+		g_string_append_printf(failures, "%s%s",
+				       failures->len ? "; " : "", failure);
 		g_free(failure);
-		goto out;
 	}
-	sock = _connect_address(&sock_address, &failure);
-	if (sock == -1) {
-		*error_result = g_strdup_printf("Error: %s", failure);
-		g_free(failure);
-		SPD_DBG(*error_result);
-		goto out;
-	}
-	if (sock == -2) {
-		/* Suppose server might not be running, try to autospawn (autostart) it */
+
+	if (sock < 0) {
+		/* Suppose server might not be running, try to autospawn
+		   (autostart) it at the candidate spawn_index designates */
 		if (!autospawn) {
 			spawn_report = g_strdup("Autospawn disabled");
-		} else if (address->method == SPD_METHOD_INET_SOCKET
-			   && !sock_address.is_localhost) {
+		} else if (spawn_index < 0) {
+			spawn_report =
+			    g_strdup_printf
+			    ("Not attempted, %s has no element 'unix_socket' "
+			     "(the per-user socket) to start a server at",
+			     source);
+		} else if (spawn_result == -3) {
+			spawn_report =
+			    g_strdup
+			    ("Not attempted, the host of the address could not be resolved");
+		} else if (spawn_result == -1) {
+			spawn_report =
+			    g_strdup
+			    ("Not attempted, no socket could be created for the address");
+		} else if (candidates[spawn_index]->method ==
+			   SPD_METHOD_INET_SOCKET
+			   && !spawn_address.is_localhost) {
 			/* The spawn command is meant to start a server on this
 			   machine */
 			spawn_report =
 			    g_strdup
 			    ("Not attempted, the given network address doesn't seem to be on localhost");
 		} else {
+			address = candidates[spawn_index];
 			spawn_err = spawn_server(address, &spawn_report);
 			if (!spawn_err)
 				spawn_report =
 				    g_strdup("Server successfully autospawned");
-			g_free(failure);
 			/* Connect again even if the spawn failed: another
 			   client may have spawned a server at the same time,
 			   ours then exiting because one was already running.
 			   With a new socket: after a failed connect(), the
 			   state of the previous one is unspecified */
-			sock = _connect_address(&sock_address, &failure);
+			sock = _connect_address(&spawn_address, &failure);
+			SPD_DBG("Trying %s again: %s",
+				spawn_address.description,
+				sock >= 0 ? "connected" : failure);
+			if (sock < 0) {
+				g_string_append_printf(failures,
+						       "; after autospawn: %s",
+						       failure);
+				g_free(failure);
+			}
 		}
+		SPD_DBG("Autospawn: %s", spawn_report);
 		if (sock < 0) {
 			*error_result =
 			    g_strdup_printf("Error: %s. Autospawn: %s",
-					    failure, spawn_report);
-			g_free(failure);
+					    failures->str, spawn_report);
 			SPD_DBG(*error_result);
 			goto out;
 		}
@@ -784,12 +989,14 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 	ret = spd_execute_command_wo_mutex(connection, set_client_name);
 
 out:
-	g_free(sock_address.description);
+	g_free(spawn_address.description);
 	g_free(spawn_report);
 	free(usr_name);
 	free(conn_name);
 	free(set_client_name);
-	SPDConnectionAddress__free(defaultAddress);
+	SPDConnectionAddress__free_list(defaultAddresses);
+	g_ptr_array_free(invalid, TRUE);
+	g_string_free(failures, TRUE);
 	return connection;
 }
 

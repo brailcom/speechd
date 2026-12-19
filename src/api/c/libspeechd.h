@@ -68,6 +68,8 @@ typedef struct {
 } SPDConnectionAddress;
 
 void SPDConnectionAddress__free(SPDConnectionAddress * address);
+/* Frees a NULL-terminated array of addresses and the addresses in it */
+void SPDConnectionAddress__free_list(SPDConnectionAddress ** addresses);
 
 typedef void (*SPDCallback) (size_t msg_id, size_t client_id,
 			     SPDNotificationType state);
@@ -103,7 +105,37 @@ typedef struct {
 /* -------------- Public functions --------------------------*/
 
 /* Opening and closing Speech Dispatcher connection */
+/* Deprecated: returns only the first address of
+   spd_get_server_addresses */
 SPDConnectionAddress *spd_get_default_address(char **error);
+
+/* The server addresses spd_open2 tries in order when given no
+   address, as a NULL-terminated array to free with
+   SPDConnectionAddress__free_list:
+   - the address of SPEECHD_ADDRESS alone if set and not empty,
+   - else the elements of SPEECHD_ADDRESSES (comma-separated) if set and
+     not empty,
+   - else those of the default list, unix_socket.
+   An invalid element of a list is skipped. If invalid_addresses is not
+   NULL, *invalid_addresses is set to a NULL-terminated array of
+   messages, one for each element skipped, giving the element and the
+   reason, to free with spd_free_invalid_addresses. A program should
+   show these messages to the user: an address skipped silently may
+   prevent the connection without anyone knowing why. Returns NULL and
+   sets *error if SPEECHD_ADDRESS is invalid, or if the list has no
+   valid address.
+   Autospawn starts a server at SPEECHD_ADDRESS, or else at the first
+   element of the list in use (SPEECHD_ADDRESSES or the default list)
+   that is exactly "unix_socket" (the per-user socket), and nowhere if
+   there is none. */
+SPDConnectionAddress **spd_get_server_addresses(char ***invalid_addresses,
+						char **error);
+void spd_free_invalid_addresses(char **invalid_addresses);
+
+/* The default list of server addresses, as a comma-separated string,
+   whatever the environment variables. The string is static: do not free
+   it. */
+const char *spd_get_default_server_addresses(void);
 SPDConnection *spd_open(const char *client_name, const char *connection_name,
 			const char *user_name, SPDConnectionMode mode);
 SPDConnection *spd_open2(const char *client_name, const char *connection_name,

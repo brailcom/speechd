@@ -34,8 +34,7 @@ longest=/${zeros#0}
 accents=/`printf "%0*d" \`expr $max / 2 + 1\` 0 | sed "s/0/\`printf '\303\251'\`/g"`
 
 # Each rule is a line "ADDRESS|valid: PARSED", where PARSED is the
-# address with every parameter given, or "ADDRESS|MESSAGE". The address
-# "(unset)" stands for SPEECHD_ADDRESS not being set.
+# address with every parameter given, or "ADDRESS|MESSAGE"
 
 # valid ADDRESS [PARSED]; PARSED is by default the same as ADDRESS
 valid ()
@@ -43,14 +42,15 @@ valid ()
   echo "$1|valid: ${2-$1}"
 }
 
-# invalid REASON ADDRESS
+# invalid REASON LIST [ELEMENT]; the element refused is by default the
+# only one of the list
 invalid ()
 {
-  echo "$2|$1 in SPEECHD_ADDRESS: '$2'"
+  echo "$2|$1 in SPEECHD_ADDRESSES: '${3-$2}'"
 }
 too_long ()
 {
-  echo "unix_socket:$1|Unix socket path longer than $max bytes: '$1' (in SPEECHD_ADDRESS: 'unix_socket:$1')"
+  echo "unix_socket:$1|Unix socket path longer than $max bytes: '$1' (in SPEECHD_ADDRESSES: 'unix_socket:$1')"
 }
 
 # More digits than Python converts to an integer by default
@@ -63,8 +63,6 @@ XDG_RUNTIME_DIR=/nonexistent/address-rules
 export XDG_RUNTIME_DIR
 
 (
-valid "(unset)" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
-valid "" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
 valid "unix_socket" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
 valid "unix_socket:/run/test.sock"
 valid "unix_socket:/run/a:b.sock"
@@ -114,7 +112,17 @@ invalid "Malformed IPv4 address" "inet_socket:192.168..34"
 invalid "Malformed IPv4 address" "inet_socket:34"
 ) >rules
 
-cat rules >expout
+(
+valid "unix_socket:/run/test.sock,unix_socket" \
+  "unix_socket:/run/test.sock,unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
+invalid "Empty element" "unix_socket,"
+invalid "Empty element" ",unix_socket"
+invalid "Empty element" "unix_socket,,inet_socket"
+invalid "Unknown or unsupported communication method" "unix_socket, inet_socket" " inet_socket"
+invalid "Unknown or unsupported communication method" "unix_socket,tcp" "tcp"
+) >lists
+
+cat rules lists >expout
 AT_CHECK([while IFS='|' read -r address rule; do
   message=`"$abs_builddir/addresses" --parse "$address"`
   echo "$address|$message"
@@ -135,10 +143,7 @@ def describe(args):
 
 
 def parse(address):
-    if address == "(unset)":
-        os.environ.pop("SPEECHD_ADDRESS", None)
-    else:
-        os.environ["SPEECHD_ADDRESS"] = address
+    os.environ["SPEECHD_ADDRESS"] = address
     try:
         return "valid: " + describe(client._get_server_address(None))
     except speechd.SSIPCommunicationError as e:
@@ -150,6 +155,7 @@ for line in sys.stdin.buffer:
     sys.stdout.buffer.write(os.fsencode("%s|%s\n" % (address, parse(address))))
 ]])
 if test "x$TEST_PYTHON_ENABLED" = xyes; then
+  sed 's/in SPEECHD_ADDRESSES:/in SPEECHD_ADDRESS:/' rules >expout
   SPD_USE_PYTHON_CLIENT
   AT_CHECK(["$PYTHON" parse.py <expout], [0], [expout])
 fi

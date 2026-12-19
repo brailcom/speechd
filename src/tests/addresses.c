@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/un.h>
+#include <unistd.h>
 
 #include <glib.h>
 
@@ -127,28 +128,158 @@ static void check_inet_spawn(char *host, const char *expected)
 	free(error);
 }
 
-/* Take address as SPEECHD_ADDRESS, and print it as parsed, or the reason
- * why it is refused. The address "(unset)" stands for no variable. */
-static void print_parsed(const char *address)
+/* Check that a NULL client name is refused. A leak detector also checks
+ * here that spd_open2 frees what it allocated first. */
+static void check_no_client_name(void)
 {
-	SPDConnectionAddress *parsed;
+	SPDConnection *conn;
 	char *error = NULL;
-	char *description;
 
-	if (!strcmp(address, "(unset)"))
-		unsetenv("SPEECHD_ADDRESS");
-	else
-		setenv("SPEECHD_ADDRESS", address, 1);
-	parsed = spd_get_default_address(&error);
-	if (parsed) {
-		description = describe(parsed);
-		printf("valid: %s\n", description);
-		g_free(description);
-	} else {
-		printf("%s\n", error);
+	conn = spd_open2(NULL, NULL, NULL, SPD_MODE_SINGLE, NULL, 0, &error);
+	if (conn) {
+		printf("FAIL: no client name: connected\n");
+		spd_close(conn);
+		failures++;
+	} else if (!strstr(error, "Client name not specified")) {
+		printf("FAIL: no client name: %s\n", error);
+		failures++;
 	}
 	free(error);
-	SPDConnectionAddress__free(parsed);
+}
+
+/* Set SPEECHD_ADDRESS to single and SPEECHD_ADDRESSES to list (unset
+ * when NULL). Check that the addresses to try are those of expected,
+ * NULL-terminated, and that the addresses skipped are reported with
+ * messages containing those of skipped, NULL-terminated, in order; or,
+ * if expected is NULL, that they are refused with an error containing
+ * refusal. */
+static void check_list(const char *single, const char *list,
+		       const char *const *expected,
+		       const char *const *skipped, const char *refusal)
+{
+	SPDConnectionAddress **addresses;
+	char **invalid = NULL;
+	char *error = NULL;
+	char *found;
+	int i;
+
+	if (single)
+		setenv("SPEECHD_ADDRESS", single, 1);
+	else
+		unsetenv("SPEECHD_ADDRESS");
+	if (list)
+		setenv("SPEECHD_ADDRESSES", list, 1);
+	else
+		unsetenv("SPEECHD_ADDRESSES");
+	addresses = spd_get_server_addresses(&invalid, &error);
+	if (!addresses) {
+		if (expected || !strstr(error, refusal)) {
+			printf("FAIL: %s / %s: %s\n", single, list, error);
+			failures++;
+		}
+		free(error);
+	} else if (!expected) {
+		printf("FAIL: %s / %s: accepted\n", single, list);
+		failures++;
+	} else {
+		for (i = 0; addresses[i] && expected[i]; i++) {
+			found = describe(addresses[i]);
+			if (strcmp(found, expected[i])) {
+				printf("FAIL: %s / %s: address %d is %s, not %s\n",
+				       single, list, i, found, expected[i]);
+				failures++;
+			}
+			g_free(found);
+		}
+		if (addresses[i] || expected[i]) {
+			printf("FAIL: %s / %s: wrong number of addresses\n",
+			       single, list);
+			failures++;
+		}
+	}
+	for (i = 0; invalid[i] && skipped && skipped[i]; i++) {
+		if (!strstr(invalid[i], skipped[i])) {
+			printf("FAIL: %s / %s: skipped '%s', expected '%s'\n",
+			       single, list, invalid[i], skipped[i]);
+			failures++;
+		}
+	}
+	if (invalid[i] || (skipped && skipped[i])) {
+		printf("FAIL: %s / %s: wrong number of addresses skipped\n",
+		       single, list);
+		failures++;
+	}
+	SPDConnectionAddress__free_list(addresses);
+	spd_free_invalid_addresses(invalid);
+	unsetenv("SPEECHD_ADDRESS");
+	unsetenv("SPEECHD_ADDRESSES");
+}
+
+/* Set SPEECHD_ADDRESS to single and SPEECHD_ADDRESSES to list (unset
+ * when NULL), open a connection with autospawn, and check that the
+ * error contains expected: where the server was started, or why it was
+ * not. */
+static void check_spawn(const char *single, const char *list,
+			const char *expected)
+{
+	SPDConnection *conn;
+	char *error = NULL;
+
+	if (single)
+		setenv("SPEECHD_ADDRESS", single, 1);
+	else
+		unsetenv("SPEECHD_ADDRESS");
+	if (list)
+		setenv("SPEECHD_ADDRESSES", list, 1);
+	else
+		unsetenv("SPEECHD_ADDRESSES");
+	conn = spd_open2("addresses", NULL, NULL, SPD_MODE_SINGLE, NULL, 1,
+			 &error);
+	if (conn) {
+		printf("FAIL: %s / %s: connected\n", single, list);
+		spd_close(conn);
+		failures++;
+	} else if (!strstr(error, expected)) {
+		printf("FAIL: %s / %s: %s, expected '%s'\n", single, list,
+		       error, expected);
+		failures++;
+	}
+	free(error);
+	unsetenv("SPEECHD_ADDRESS");
+	unsetenv("SPEECHD_ADDRESSES");
+}
+
+/* Take list as SPEECHD_ADDRESSES, and print its addresses as parsed, or
+ * the reasons why some are refused. */
+static void print_parsed(const char *list)
+{
+	SPDConnectionAddress **addresses;
+	char **invalid = NULL;
+	char *error = NULL;
+	char *text;
+	int i;
+
+	unsetenv("SPEECHD_ADDRESS");
+	setenv("SPEECHD_ADDRESSES", list, 1);
+	addresses = spd_get_server_addresses(&invalid, &error);
+	if (invalid[0]) {
+		text = g_strjoinv("; ", invalid);
+		printf("%s\n", text);
+		g_free(text);
+	} else if (!addresses) {
+		printf("%s\n", error);
+	} else {
+		printf("valid: ");
+		for (i = 0; addresses[i]; i++) {
+			text = describe(addresses[i]);
+			printf("%s%s", i ? "," : "", text);
+			g_free(text);
+		}
+		printf("\n");
+	}
+	free(error);
+	SPDConnectionAddress__free_list(addresses);
+	spd_free_invalid_addresses(invalid);
 }
 
 int main(int argc, char *argv[])
@@ -156,20 +287,32 @@ int main(int argc, char *argv[])
 	/* Not MAX_UNIX_SOCKET_PATH_LENGTH, so that the checks below also
 	   verify the value that configure computed */
 	size_t max = sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1;
+	char *runtime_dir;
 
-	/* Run by autospawn as "--spawn --communication-method METHOD ...":
-	 * report it and fail, so that it ends up in the connection
-	 * error. */
+	/* Run by autospawn as "--spawn --communication-method METHOD
+	 * --socket-path PATH" or "... --port PORT": report it and fail, so
+	 * that it ends up in the connection error. */
 	if (argc > 1 && !strcmp(argv[1], "--spawn")) {
-		fprintf(stderr, "spawn with %s", argc > 3 ? argv[3] : "?");
+		fprintf(stderr, "spawn with %s at %s",
+			argc > 3 ? argv[3] : "?", argc > 5 ? argv[5] : "?");
 		return 1;
 	}
-	/* Run by the test "address rules" as "--parse ADDRESS" */
+	/* Run by the test "address rules" as "--parse LIST" */
 	if (argc == 3 && !strcmp(argv[1], "--parse")) {
 		print_parsed(argv[2]);
 		return 0;
 	}
 	setenv("SPEECHD_CMD", argv[0], 1);
+
+	/* A per-user socket that does not exist */
+	runtime_dir = g_dir_make_tmp("addresses-XXXXXX", NULL);
+	if (!runtime_dir) {
+		printf("FAIL: cannot create a runtime directory\n");
+		return 1;
+	}
+	setenv("XDG_RUNTIME_DIR", runtime_dir, 1);
+
+	check_no_client_name();
 
 	check_path_length(max, 0);
 	check_path_length(max + 1, 1);
@@ -198,5 +341,79 @@ int main(int argc, char *argv[])
 	   once */
 	check_inet_spawn("0.0.0.0", "Autospawn: Not attempted");
 
+	{
+		char *path = SPD_BUILD_SOCKET_PATH(g_get_user_runtime_dir());
+		char *user = g_strdup_printf("unix_socket:%s", path);
+		const char *both[] = { user, "unix_socket:/run/test.sock", NULL };
+		const char *single_alone[] = { "inet_socket:192.168.0.34:6560",
+			NULL };
+		const char *system_only[] = { "unix_socket:/run/test.sock", NULL };
+		const char *user_only[] = { user, NULL };
+		const char *empty[] = { "Empty element", NULL };
+		const char *two_empty[] = { "Empty element", "Empty element",
+			NULL };
+		const char *space[] = { "Unknown", NULL };
+		const char *no_path[] = {
+			"Empty Unix socket path in SPEECHD_ADDRESSES", NULL };
+		const char *unknown[] = { "'tcp'", NULL };
+
+		check_list(NULL, "unix_socket,unix_socket:/run/test.sock", both,
+			   NULL, NULL);
+		/* SPEECHD_ADDRESSES is not read when SPEECHD_ADDRESS is set */
+		check_list("inet_socket:192.168.0.34",
+			   "unix_socket,unix_socket:/run/test.sock",
+			   single_alone, NULL, NULL);
+		check_list("unix_socket:/run/test.sock", NULL, system_only,
+			   NULL, NULL);
+		check_list("tcp", "unix_socket", NULL, NULL,
+			   "in SPEECHD_ADDRESS: 'tcp'");
+		/* The default list, unix_socket */
+		check_list(NULL, NULL, user_only, NULL, NULL);
+		/* An empty variable is the same as an unset one */
+		check_list("", "unix_socket:/run/test.sock", system_only,
+			   NULL, NULL);
+		if (!strcmp(spd_get_default_server_addresses(), "unix_socket"))
+			check_list("", "", user_only, NULL, NULL);
+		/* Invalid elements are skipped, and reported */
+		check_list(NULL, "unix_socket,,unix_socket:/run/test.sock",
+			   both, empty, NULL);
+		check_list(NULL, "unix_socket,", user_only, empty, NULL);
+		check_list(NULL, "unix_socket, unix_socket:/run/test.sock",
+			   user_only, space, NULL);
+		check_list(NULL, "unix_socket,unix_socket:", user_only,
+			   no_path, NULL);
+		check_list(NULL, "tcp,unix_socket:/run/test.sock", system_only,
+			   unknown, NULL);
+		/* Only a list with no valid address is refused */
+		check_list(NULL, ",", NULL, two_empty,
+			   "No valid server address");
+		g_free(user);
+		g_free(path);
+	}
+
+	{
+		char *path = SPD_BUILD_SOCKET_PATH(g_get_user_runtime_dir());
+		char *at_user = g_strdup_printf("spawn with unix_socket at %s",
+						path);
+
+		/* With a list, at its first element "unix_socket" */
+		check_spawn(NULL, "unix_socket:/run/test.sock,unix_socket",
+			    at_user);
+		/* Also when an invalid element comes before it */
+		check_spawn(NULL, "tcp,unix_socket", at_user);
+		/* The error then gives the reason the element was skipped */
+		check_spawn(NULL, "tcp,unix_socket", "'tcp'");
+		/* With SPEECHD_ADDRESS, there, and the list is not read */
+		check_spawn("unix_socket:/run/test.sock", "unix_socket",
+			    "spawn with unix_socket at /run/test.sock");
+		/* Nowhere if the list has no element "unix_socket" */
+		check_spawn(NULL, "unix_socket:/run/test.sock",
+			    "Not attempted, SPEECHD_ADDRESSES has no element");
+		g_free(at_user);
+		g_free(path);
+	}
+
+	rmdir(runtime_dir);
+	g_free(runtime_dir);
 	return failures ? 1 : 0;
 }
