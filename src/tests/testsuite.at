@@ -19,6 +19,60 @@ AT_INIT
 AT_COPYRIGHT([Copyright (C) 2010 Brailcom, o.p.s.])
 AT_TESTED([$PYTHON])
 
+# SPD_USE_BUILT_SERVER
+# --------------------
+# Make the clients of the current test group autospawn the server of
+# the build tree and connect to it only, never to a server that already
+# runs. The server keeps its socket, pid file, logs and configuration in
+# the test directory, uses the output modules and audio plugins of the
+# build tree, and sends audio to ALSA's null device, so that the tests
+# make no sound. In spawn mode, the server takes its socket path from
+# its configuration, here the default one under XDG_RUNTIME_DIR, so
+# SPEECHD_ADDRESS names that path.
+m4_define([SPD_USE_BUILT_SERVER],
+[AT_SKIP_IF([test ! -x "$abs_top_builddir/src/modules/sd_generic"])
+AT_SKIP_IF([test ! -f "$abs_top_builddir/src/audio/.libs/spd_alsa.so"])
+mkdir conf conf/modules log run data
+AT_DATA([conf/speechd.conf],
+[[AudioOutputMethod "alsa"
+AudioALSADevice "null"
+AddModule "silent" "sd_generic" "silent.conf"
+DefaultModule silent
+]])
+AT_DATA([conf/modules/silent.conf],
+[[GenericExecuteSynth "echo \"$DATA\" >/dev/null"
+GenericLanguage "en-US" "en" "utf-8"
+AddVoice "en-US" "MALE1" "v1"
+DefaultVoice "v1"
+]])
+cat >spawn <<EOF
+#! /bin/sh
+SPEECHD_PLUGIN_DIR="$abs_top_builddir/src/audio/.libs" \
+exec "$abs_top_builddir/src/server/speech-dispatcher" "\$[@]" \
+  --config-dir "$PWD/conf" \
+  --module-dir "$abs_top_builddir/src/modules" \
+  --log-dir "$PWD/log"
+EOF
+chmod +x spawn
+SPEECHD_CMD=$PWD/spawn
+XDG_RUNTIME_DIR=$PWD/run
+XDG_DATA_HOME=$PWD/data
+SPEECHD_ADDRESS=unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
+export SPEECHD_CMD XDG_RUNTIME_DIR XDG_DATA_HOME SPEECHD_ADDRESS
+])
+
+# SPD_STOP_BUILT_SERVER
+# ---------------------
+# Stop the server that SPD_USE_BUILT_SERVER made the clients spawn, if
+# it still runs, rather than let it outlive the test directory until
+# its timeout.
+m4_define([SPD_STOP_BUILT_SERVER],
+[pid_file=$XDG_RUNTIME_DIR/speech-dispatcher/pid/speech-dispatcher.pid
+if test -f "$pid_file"; then
+  kill "`cat "$pid_file"`" 2>/dev/null
+fi
+])
+
 # Keep sorted in byte order, as "LC_ALL=C sort" does.
 m4_include([c_api.at])
 m4_include([generic_module.at])
