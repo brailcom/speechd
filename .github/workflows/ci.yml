@@ -127,6 +127,7 @@ jobs:
         path: |
           src/tests/testsuite.log
           src/tests/testsuite.dir/*/testsuite.log
+          src/tests/testsuite.dir/*/log/*.log
           /home/runner/.cache/speech-dispatcher/log/speech-dispatcher.log
     - name: make distcheck
       run: make distcheck
