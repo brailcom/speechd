@@ -117,6 +117,7 @@ typedef struct
     uint32_t playback_sample_rate; // store this in here so that we can detect when spd changes the sample rate because of another module
     struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
     bool active;                   // whether the stream is active, only accessed with the loop lock held
+    uint32_t cycle_bytes;          // how many bytes the graph took in its last cycle, stored by on_process and read by the feeding thread
     int32_t eventfd_number;        // used in on_process to signal the thread where pipewire_play is running that the ringbuffer has been drained to the point where playback either finished or is in progress, but for sure to the point where we could push more audio, because our side of the buffer at least is drained
 } module_state;
 
@@ -208,6 +209,8 @@ static void on_process(void *userdata)
     total_number_of_bytes_in_pipewire_buffer = SPA_MIN(available_bytes_in_speech_dispatcher_buffer, total_number_of_bytes_in_pipewire_buffer);
 #endif
     message(4, "we should fill %i/%i bytes in the pipewire provided buffer", total_number_of_bytes_in_pipewire_buffer, buf->datas[0].maxsize);
+    // the feeding thread needs this to know how much the next cycle will take
+    __atomic_store_n(&state->cycle_bytes, total_number_of_bytes_in_pipewire_buffer, __ATOMIC_RELAXED);
     // if there's something to be read from the ring buffer at this time, we do so now
     if (available_bytes_in_speech_dispatcher_buffer > 0)
     {
@@ -320,6 +323,7 @@ static AudioID *pipewire_open(void **pars)
     state->is_running = true;
     // the stream starts active when it gets connected
     state->active = true;
+    state->cycle_bytes = 0;
     if ((state->idle_timer = pw_loop_add_timer(state->inner_loop, on_idle_timeout, state)) == NULL)
     {
         error("cannot create the idle timer");
@@ -492,9 +496,10 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
         samples_buffer_copy += room_left_in_buffer;
         message(4, "write completed");
     }
-    // because this is feed_sync_overlap, we wait till the ringbuffer falls below 10 ms, to not loose some small segments of speech
+    // because this is feed_sync_overlap, we return a bit before the ringbuffer runs dry, so that the next track can follow without a gap
+    // on_process takes a whole graph cycle at once, so keep at least that much, plus 10 ms of margin
     fill_quantity = spa_ringbuffer_get_write_index(&state->rb, &write_index);
-    while (fill_quantity >= track.sample_rate * state->stride * 10 / 1000) // until there's less than 10 ms in the ringbuffer
+    while (fill_quantity >= __atomic_load_n(&state->cycle_bytes, __ATOMIC_RELAXED) + track.sample_rate * state->stride * 10 / 1000)
     {
         spa_system_eventfd_read(state->inner_loop->system, state->eventfd_number, &dummy);
         fill_quantity = spa_ringbuffer_get_write_index(&state->rb, &write_index);
