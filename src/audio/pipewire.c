@@ -47,6 +47,8 @@
 #define DEFAULT_LATENCY_MS 12
 // after an utterance, keep the stream running this long before pausing it, as pipewire-pulse does for speech-dispatcher's pulse streams
 #define IDLE_PAUSE_SECONDS 5
+// how long the fade-out on a stop takes, as in the pulse backend
+#define FADE_OUT_MS 2
 
 // speech dispatcher backend entry point, defined in multiple configurations
 #ifdef USE_DLOPEN
@@ -117,6 +119,13 @@ typedef struct
     uint32_t playback_sample_rate; // store this in here so that we can detect when spd changes the sample rate because of another module
     struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
     bool active;                   // whether the stream is active, only accessed with the loop lock held
+    pthread_mutex_t write_lock;    // makes sure that nothing of a stopped utterance is written after the stop
+    int bits;                      // the bits per sample of the current format
+    bool can_fade;                 // whether we know how to fade out the current format
+    uint32_t fade_bytes;           // the length of a fade-out
+    uint32_t stop_index;           // where the stopped utterance ends in the ring buffer
+    uint32_t stops_requested;      // incremented by pipewire_stop, for on_process to notice
+    uint32_t stops_done;           // the last stop on_process took care of
     uint32_t cycle_bytes;          // how many bytes the graph took in its last cycle, stored by on_process and read by the feeding thread
     int32_t eventfd_number;        // used in on_process to signal the thread where pipewire_play is running that the ringbuffer has been drained to the point where playback either finished or is in progress, but for sure to the point where we could push more audio, because our side of the buffer at least is drained
 } module_state;
@@ -209,12 +218,34 @@ static void on_process(void *userdata)
     total_number_of_bytes_in_pipewire_buffer = SPA_MIN(available_bytes_in_speech_dispatcher_buffer, total_number_of_bytes_in_pipewire_buffer);
 #endif
     message(4, "we should fill %i/%i bytes in the pipewire provided buffer", total_number_of_bytes_in_pipewire_buffer, buf->datas[0].maxsize);
+    // on a stop, fade out the old utterance and skip the rest of it, the next one can follow right away
+    uint32_t faded = 0;
+    uint32_t stops = __atomic_load_n(&state->stops_requested, __ATOMIC_ACQUIRE);
+    if (stops != state->stops_done)
+    {
+        int32_t old = __atomic_load_n(&state->stop_index, __ATOMIC_RELAXED) - read_index;
+        // more may have been written since we looked
+        available_bytes_in_speech_dispatcher_buffer = spa_ringbuffer_get_read_index(&state->rb, &read_index);
+        if (old > 0)
+        {
+            faded = SPA_MIN(SPA_MIN((uint32_t)old, state->fade_bytes), (uint32_t)total_number_of_bytes_in_pipewire_buffer);
+            faded -= faded % state->stride;
+            spa_ringbuffer_read_data(&state->rb, state->sample_buffer, SAMPLE_BUFFER_SIZE, read_index % SAMPLE_BUFFER_SIZE, destination_memory, faded);
+            spd_audio_fade_out(destination_memory, state->bits, state->id.format, faded / state->stride, state->stride / (state->bits / 8));
+            memset(destination_memory + faded, 0, total_number_of_bytes_in_pipewire_buffer - faded);
+            read_index += old;
+            available_bytes_in_speech_dispatcher_buffer -= old;
+            spa_ringbuffer_read_update(&state->rb, read_index);
+        }
+        state->stops_done = stops;
+        message(4, "faded out %u bytes for a stop", faded);
+    }
     // the feeding thread needs this to know how much the next cycle will take
     __atomic_store_n(&state->cycle_bytes, total_number_of_bytes_in_pipewire_buffer, __ATOMIC_RELAXED);
     // if there's something to be read from the ring buffer at this time, we do so now
     if (available_bytes_in_speech_dispatcher_buffer > 0)
     {
-        available_for_loading = SPA_MIN(available_bytes_in_speech_dispatcher_buffer, total_number_of_bytes_in_pipewire_buffer);
+        available_for_loading = SPA_MIN(available_bytes_in_speech_dispatcher_buffer, total_number_of_bytes_in_pipewire_buffer - (int32_t)faded);
         message(4, "we can load %i bytes for now", available_for_loading);
     }
     else
@@ -225,7 +256,7 @@ static void on_process(void *userdata)
     if (available_for_loading > 0)
     {
         message(4, "copying data from spd ringbuffer to pipewire");
-        spa_ringbuffer_read_data(&state->rb, state->sample_buffer, SAMPLE_BUFFER_SIZE, read_index % SAMPLE_BUFFER_SIZE, destination_memory, available_for_loading);
+        spa_ringbuffer_read_data(&state->rb, state->sample_buffer, SAMPLE_BUFFER_SIZE, read_index % SAMPLE_BUFFER_SIZE, destination_memory + faded, available_for_loading);
         spa_ringbuffer_read_update(&state->rb, read_index + available_for_loading);
     }
 // if the required pipewire version doesn't match for requested to be available, we may have had plenty more time to buffer some more data, and instead we fill the whole buffer, while reading everything from the ringbuffer prematurely
@@ -233,11 +264,11 @@ static void on_process(void *userdata)
     if (b->requested > 0)
     {
         // if there's anything else to fill and the ring buffer doesn't contain enough at this point, fill the difference with silence
-        must_load_with_silence = total_number_of_bytes_in_pipewire_buffer - available_for_loading;
+        must_load_with_silence = total_number_of_bytes_in_pipewire_buffer - faded - available_for_loading;
         if (must_load_with_silence > 0)
         {
             message(4, "not enough bytes to load from spd buffer, must fill %i bytes with silence", must_load_with_silence);
-            memset(destination_memory + available_for_loading, 0, must_load_with_silence);
+            memset(destination_memory + faded + available_for_loading, 0, must_load_with_silence);
         }
     }
 #endif
@@ -321,6 +352,13 @@ static AudioID *pipewire_open(void **pars)
     }
     // set our flag to true
     state->is_running = true;
+    pthread_mutex_init(&state->write_lock, NULL);
+    state->bits = 0;
+    state->can_fade = false;
+    state->fade_bytes = 0;
+    state->stop_index = 0;
+    state->stops_requested = 0;
+    state->stops_done = 0;
     // the stream starts active when it gets connected
     state->active = true;
     state->cycle_bytes = 0;
@@ -388,9 +426,17 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
         // then we disconnect the stream, letting the rest of the function reconnect it with the new values, since format was computed before
         message(4, "backend initialised with different sample rate, another module connecting?");
         message(4, "disconnecting the old stream now");
+        pthread_mutex_lock(&state->write_lock);
         pw_thread_loop_lock(state->loop);
         pw_stream_disconnect(state->stream);
+        if (state->stops_done != state->stops_requested)
+        {
+            // on_process did not get to drop the stopped utterance
+            state->rb = SPA_RINGBUFFER_INIT();
+            state->stops_done = state->stops_requested;
+        }
         pw_thread_loop_unlock(state->loop);
+        pthread_mutex_unlock(&state->write_lock);
         // but don't forget to update the value of sample rate we cache, for next time
         state->playback_sample_rate = track.sample_rate;
     }
@@ -404,6 +450,9 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = state->playback_sample_rate));
     message(4, "connecting pipewire stream");
     pw_thread_loop_lock(state->loop);
+    state->bits = track.bits;
+    state->can_fade = spd_audio_can_fade(state->bits, state->id.format);
+    state->fade_bytes = track.sample_rate * FADE_OUT_MS / 1000 * state->stride;
     int res = pw_stream_connect(state->stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS, &params, 1);
     if (res < 0)
     {
@@ -487,11 +536,18 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
         room_left_in_buffer = SPA_MIN(track_buffer_size, room_left_in_buffer);
         // everything has been accounted for, so write the first batch of data, keeping into account that we can't overflow the initially allocated block for the buffer, represented by SAMPLE_BUFFER_SIZE
         message(4, "writing %i bytes to speech-dispatcher buffer", room_left_in_buffer);
+        pthread_mutex_lock(&state->write_lock);
+        if (state->is_running == false)
+        {
+            pthread_mutex_unlock(&state->write_lock);
+            return 0;
+        }
         spa_ringbuffer_write_data(&state->rb, state->sample_buffer, SAMPLE_BUFFER_SIZE, write_index % SAMPLE_BUFFER_SIZE, samples_buffer_copy, room_left_in_buffer);
         // subtract from the total buffer what we were already able to write, in order to indicate that we played some of the initial capacity of the buffer by queueing it to on_process
         track_buffer_size -= room_left_in_buffer;
         // now, we update the write index to account for the chunk of samples we just wrote
         spa_ringbuffer_write_update(&state->rb, write_index + room_left_in_buffer);
+        pthread_mutex_unlock(&state->write_lock);
         // advance our pointer by how much we were able to free by playing it
         samples_buffer_copy += room_left_in_buffer;
         message(4, "write completed");
@@ -501,6 +557,8 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
     fill_quantity = spa_ringbuffer_get_write_index(&state->rb, &write_index);
     while (fill_quantity >= __atomic_load_n(&state->cycle_bytes, __ATOMIC_RELAXED) + track.sample_rate * state->stride * 10 / 1000)
     {
+        if (state->is_running == false)
+            return 0;
         spa_system_eventfd_read(state->inner_loop->system, state->eventfd_number, &dummy);
         fill_quantity = spa_ringbuffer_get_write_index(&state->rb, &write_index);
     }
@@ -522,24 +580,37 @@ static int pipewire_end(AudioID *id)
 static int pipewire_stop(AudioID *id)
 {
     module_state *state = (module_state *)id;
+    struct timespec timeout = { .tv_sec = IDLE_PAUSE_SECONDS, .tv_nsec = 0 };
+    uint32_t write_index;
     message(4, "stopping audio playback");
+    pthread_mutex_lock(&state->write_lock);
+    pw_thread_loop_lock(state->loop);
     // unset the running flag
     state->is_running = false;
-    // flush the stream, to make sure there are no more samples playing, to avoid crackling
-    pw_thread_loop_lock(state->loop);
-    pw_stream_flush(state->stream, false);
+    if (state->active && state->can_fade)
+    {
+        // flushing the stream would cut the audio off mid-wave, which clicks, so let on_process fade it out
+        // the stream keeps running, for the next utterance to start quickly, and gets paused if there is none
+        spa_ringbuffer_get_write_index(&state->rb, &write_index);
+        __atomic_store_n(&state->stop_index, write_index, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&state->stops_requested, 1, __ATOMIC_RELEASE);
+        pw_loop_update_timer(state->inner_loop, state->idle_timer, &timeout, NULL, false);
+    }
+    else
+    {
+        pw_stream_flush(state->stream, false);
+        pw_loop_update_timer(state->inner_loop, state->idle_timer, NULL, NULL, false);
+        pw_stream_set_active(state->stream, false);
+        state->active = false;
+        // empty the ringbuffer, to make sure we don't play garbage next time, or that we play unnecesary silence
+        state->rb = SPA_RINGBUFFER_INIT();
+        state->stops_done = state->stops_requested;
+    }
     pw_thread_loop_unlock(state->loop);
+    pthread_mutex_unlock(&state->write_lock);
     // from here too, we must wake the audio thread, so that the locking loop can be aware of our flag change and terminate as a consequnce
     message(4, "waking up audio thread");
     spa_system_eventfd_write(state->inner_loop->system, state->eventfd_number, 1);
-    // signal our intentions on the pipewire side
-    pw_thread_loop_lock(state->loop);
-    pw_loop_update_timer(state->inner_loop, state->idle_timer, NULL, NULL, false);
-    pw_stream_set_active(state->stream, false);
-    state->active = false;
-    pw_thread_loop_unlock(state->loop);
-    // empty the ringbuffer, to make sure we don't play garbage next time, or that we play unnecesary silence
-    state->rb = SPA_RINGBUFFER_INIT();
     // all done, quit
     message(4, "all done");
     return 0;
@@ -578,6 +649,7 @@ static int pipewire_close(AudioID *id)
     pw_thread_loop_destroy(state->loop);
     // free the memory allocated by the sample buffer used to hold samples between pipewire and speech-dispatcher
     free(state->sample_buffer);
+    pthread_mutex_destroy(&state->write_lock);
     // uninitialize pipewire
     pw_deinit();
     // free the module state structure itself, since it was allocated on the heap at the beginning of pipewire_open
