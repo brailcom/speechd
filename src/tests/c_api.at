@@ -38,6 +38,4 @@ AT_CHECK([${abs_builddir}/clibrary2], [0], [ignore])
 AT_KEYWORDS([long_message])
 AT_CHECK([${abs_builddir}/long_message], [0], [ignore])
 
-SPD_STOP_BUILT_SERVER
-
 AT_CLEANUP

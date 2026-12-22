@@ -23,16 +23,22 @@ AT_TESTED([$PYTHON])
 # --------------------
 # Make the clients of the current test group autospawn the server of
 # the build tree and connect to it only, never to a server that already
-# runs. The server keeps its socket, pid file, logs and configuration in
-# the test directory, uses the output modules and audio plugins of the
-# build tree, and sends audio to ALSA's null device, so that the tests
-# make no sound. In spawn mode, the server takes its socket path from
-# its configuration, here the default one under XDG_RUNTIME_DIR, so
-# SPEECHD_ADDRESS names that path.
+# runs. The server keeps its logs and configuration in the test
+# directory, uses the output modules and audio plugins of the build
+# tree, and sends audio to ALSA's null device, so that the tests make
+# no sound. In spawn mode, the server takes its socket path from its
+# configuration, here the default one under XDG_RUNTIME_DIR, so
+# SPEECHD_ADDRESS names that path. XDG_RUNTIME_DIR, which holds the
+# socket and the pid file, is a new directory directly under /tmp rather
+# than in the test directory or TMPDIR, which can be too deep for a
+# socket path (at most 107 bytes on Linux). When the test group ends,
+# whether it passes, fails or is skipped, the server is stopped if it
+# still runs, rather than outlive the test until its timeout, and that
+# directory is removed.
 m4_define([SPD_USE_BUILT_SERVER],
 [AT_SKIP_IF([test ! -x "$abs_top_builddir/src/modules/sd_generic"])
 AT_SKIP_IF([test ! -f "$abs_top_builddir/src/audio/.libs/spd_alsa.so"])
-mkdir conf conf/modules log run data
+mkdir conf conf/modules log data
 AT_DATA([conf/speechd.conf],
 [[AudioOutputMethod "alsa"
 AudioALSADevice "null"
@@ -55,22 +61,21 @@ exec "$abs_top_builddir/src/server/speech-dispatcher" "\$[@]" \
 EOF
 chmod +x spawn
 SPEECHD_CMD=$PWD/spawn
-XDG_RUNTIME_DIR=$PWD/run
+AT_CHECK([mktemp -d /tmp/speechd-test.XXXXXX], [0], [stdout])
+XDG_RUNTIME_DIR=`cat stdout`
+# The test group runs in a subshell, which it leaves on failure too
+spd_stop_built_server ()
+{
+  pid_file=$XDG_RUNTIME_DIR/speech-dispatcher/pid/speech-dispatcher.pid
+  if test -f "$pid_file"; then
+    kill "`cat "$pid_file"`" 2>/dev/null
+  fi
+  rm -rf "$XDG_RUNTIME_DIR"
+}
+trap spd_stop_built_server 0
 XDG_DATA_HOME=$PWD/data
 SPEECHD_ADDRESS=unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
 export SPEECHD_CMD XDG_RUNTIME_DIR XDG_DATA_HOME SPEECHD_ADDRESS
-])
-
-# SPD_STOP_BUILT_SERVER
-# ---------------------
-# Stop the server that SPD_USE_BUILT_SERVER made the clients spawn, if
-# it still runs, rather than let it outlive the test directory until
-# its timeout.
-m4_define([SPD_STOP_BUILT_SERVER],
-[pid_file=$XDG_RUNTIME_DIR/speech-dispatcher/pid/speech-dispatcher.pid
-if test -f "$pid_file"; then
-  kill "`cat "$pid_file"`" 2>/dev/null
-fi
 ])
 
 # Keep sorted in byte order, as "LC_ALL=C sort" does.
