@@ -549,6 +549,7 @@ static void *speak_queue_play(void *nothing)
 		pthread_mutex_lock(&speak_queue_mutex);
 	}
 	speak_queue_play_sleeping = 1;
+	pthread_cond_signal(&speak_queue_play_sleeping_cond);
 	pthread_mutex_unlock(&speak_queue_mutex);
 	DBG(DBG_MODNAME " Playback thread ended.......");
 	return 0;
@@ -595,6 +596,28 @@ void module_speak_queue_pause(void)
 	pthread_mutex_unlock(&speak_queue_mutex);
 }
 
+/* Stop the audio until the play thread is done with it.
+   Called with speak_queue_mutex held. */
+static void speak_queue_stop_audio(void)
+{
+	int ret;
+
+	while (!speak_queue_play_sleeping) {
+		ret = spd_audio_stop(module_audio_id);
+		if (ret != 0)
+			DBG("spd_audio_stop returned non-zero value.");
+		/* Try again after 5 ms, unless the play thread gets there first. */
+		struct timespec timeout;
+		clock_gettime(CLOCK_REALTIME, &timeout);
+		timeout.tv_nsec += 5000000;
+		if (timeout.tv_nsec >= 1000000000) {
+			timeout.tv_sec++;
+			timeout.tv_nsec -= 1000000000;
+		}
+		pthread_cond_timedwait(&speak_queue_play_sleeping_cond, &speak_queue_mutex, &timeout);
+	}
+}
+
 void module_speak_queue_terminate(void)
 {
 	pthread_mutex_lock(&speak_queue_mutex);
@@ -606,6 +629,10 @@ void module_speak_queue_terminate(void)
 
 	pthread_cond_signal(&speak_queue_play_cond);
 	pthread_cond_signal(&speak_queue_stop_or_pause_cond);
+
+	/* The play thread may be waiting for an audio output that is gone. */
+	if (module_audio_id)
+		speak_queue_stop_audio();
 	pthread_mutex_unlock(&speak_queue_mutex);
 
 	DBG(DBG_MODNAME " Joining play thread.");
@@ -653,20 +680,7 @@ static void *speak_queue_stop_or_pause(void *nothing)
 			if (ret != 0)
 				DBG("spd_audio_stop returned non-zero value.");
 			pthread_mutex_lock(&speak_queue_mutex);
-			while (!speak_queue_play_sleeping) {
-				ret = spd_audio_stop(module_audio_id);
-				if (ret != 0)
-					DBG("spd_audio_stop returned non-zero value.");
-				/* Try again after 5 ms, unless the play thread gets there first. */
-				struct timespec timeout;
-				clock_gettime(CLOCK_REALTIME, &timeout);
-				timeout.tv_nsec += 5000000;
-				if (timeout.tv_nsec >= 1000000000) {
-					timeout.tv_sec++;
-					timeout.tv_nsec -= 1000000000;
-				}
-				pthread_cond_timedwait(&speak_queue_play_sleeping_cond, &speak_queue_mutex, &timeout);
-			}
+			speak_queue_stop_audio();
 			pthread_mutex_unlock(&speak_queue_mutex);
 		} else {
 			pthread_mutex_lock(&speak_queue_mutex);
