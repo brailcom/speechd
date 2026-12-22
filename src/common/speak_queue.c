@@ -28,6 +28,7 @@
 #endif
 
 #include <sndfile.h>
+#include <time.h>
 
 #include "speak_queue.h"
 #include "common.h"
@@ -656,9 +657,15 @@ static void *speak_queue_stop_or_pause(void *nothing)
 				ret = spd_audio_stop(module_audio_id);
 				if (ret != 0)
 					DBG("spd_audio_stop returned non-zero value.");
-				pthread_mutex_unlock(&speak_queue_mutex);
-				g_usleep(5000);
-				pthread_mutex_lock(&speak_queue_mutex);
+				/* Try again after 5 ms, unless the play thread gets there first. */
+				struct timespec timeout;
+				clock_gettime(CLOCK_REALTIME, &timeout);
+				timeout.tv_nsec += 5000000;
+				if (timeout.tv_nsec >= 1000000000) {
+					timeout.tv_sec++;
+					timeout.tv_nsec -= 1000000000;
+				}
+				pthread_cond_timedwait(&speak_queue_play_sleeping_cond, &speak_queue_mutex, &timeout);
 			}
 			pthread_mutex_unlock(&speak_queue_mutex);
 		} else {
