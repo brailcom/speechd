@@ -24,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <endian.h>
+#include <assert.h>
 
 #define SPD_AUDIO_PLUGIN_ENTRY_STR "spd_audio_plugin_get"
 
@@ -114,25 +115,19 @@ typedef struct spd_audio_plugin {
 /* Helpers for audio plugins that fade the audio out on a stop instead of
    cutting it off mid-wave, which clicks. */
 
-/* Whether spd_audio_fade_out() can fade out samples of this many bits, in
-   this byte order.
-   TODO: other sample formats, which only need their own loop in
-   spd_audio_fade_out(), and then this can return 1. */
-static inline int spd_audio_can_fade(int bits, AudioFormat format)
-{
-	const uint16_t one = 1;
-	AudioFormat native =
-	    *(const uint8_t *)&one ? SPD_AUDIO_LE : SPD_AUDIO_BE;
-
-	return bits == 16 && format == native;
-}
-
 /* The gain of the frame at position of count frames of a fade-out, going
    smoothly from just below 1 to just above 0. */
 static inline float spd_audio_fade_out_gain(size_t position, size_t count)
 {
 	float t = (float)(position + 1) / (count + 1);
 	return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+/* Swap bytes in a 16b value */
+static inline int16_t spd_audio_swap16(int16_t sample) {
+	uint16_t usample = (uint16_t) sample;
+	usample = (usample << 8) | (usample >> 8);
+	return (int16_t) usample;
 }
 
 /* Fades out count frames of interleaved samples of this many bits, in this
@@ -142,19 +137,53 @@ static inline void spd_audio_fade_out(void *samples, int bits,
 				      AudioFormat format, size_t count,
 				      unsigned channels)
 {
-	int16_t *s16 = (int16_t *) samples;
 	size_t i;
 	unsigned c;
 
-	/* TODO: other sample formats, see spd_audio_can_fade() */
-	if (!spd_audio_can_fade(bits, format))
+	if (bits == 8)
+	{
+		int8_t *s8 = (int8_t *) samples;
+		for (i = 0; i < count; i++) {
+			float gain = spd_audio_fade_out_gain(i, count);
+			for (c = 0; c < channels; c++)
+				s8[i * channels + c] =
+				    (int8_t) (s8[i * channels + c] * gain);
+		}
 		return;
-	for (i = 0; i < count; i++) {
-		float gain = spd_audio_fade_out_gain(i, count);
-		for (c = 0; c < channels; c++)
-			s16[i * channels + c] =
-			    (int16_t) (s16[i * channels + c] * gain);
 	}
+
+	if (bits == 16 && format == SPD_AUDIO_NATIVE)
+	{
+		int16_t *s16 = (int16_t *) samples;
+
+		for (i = 0; i < count; i++) {
+			float gain = spd_audio_fade_out_gain(i, count);
+			for (c = 0; c < channels; c++)
+				s16[i * channels + c] =
+				    (int16_t) (s16[i * channels + c] * gain);
+		}
+		return;
+	}
+
+	if (bits == 16 && format != SPD_AUDIO_NATIVE)
+	{
+		int16_t *s16 = (int16_t *) samples;
+
+		for (i = 0; i < count; i++) {
+			float gain = spd_audio_fade_out_gain(i, count);
+			for (c = 0; c < channels; c++) {
+				int16_t sample = s16[i * channels + c];
+				sample = spd_audio_swap16(sample);
+				sample = (int16_t) (sample * gain);
+				sample = spd_audio_swap16(sample);
+				s16[i * channels + c] = sample;
+			}
+		}
+		return;
+	}
+
+	/* Uh? */
+	return;
 }
 
 /* *INDENT-OFF* */

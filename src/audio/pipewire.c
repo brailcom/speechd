@@ -122,7 +122,6 @@ typedef struct
     struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
     bool active;                   // whether the stream is active, only accessed with the loop lock held
     pthread_mutex_t write_lock;    // makes sure that nothing of a stopped utterance is written after the stop
-    bool can_fade;                 // whether we know how to fade out the current format
     uint32_t fade_bytes;           // the length of a fade-out
     uint32_t stop_index;           // where the stopped utterance ends in the ring buffer
     uint32_t stops_requested;      // incremented by pipewire_stop, for on_process to notice
@@ -356,7 +355,6 @@ static AudioID *pipewire_open(void **pars)
     pthread_mutex_init(&state->write_lock, NULL);
     state->bits = 0;
     state->format = SPA_AUDIO_FORMAT_UNKNOWN;
-    state->can_fade = false;
     state->fade_bytes = 0;
     state->stop_index = 0;
     state->stops_requested = 0;
@@ -453,7 +451,6 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     state->sample_rate = track.sample_rate;
     state->bits = track.bits;
     state->format = format;
-    state->can_fade = spd_audio_can_fade(state->bits, state->id.format);
     state->fade_bytes = track.sample_rate * FADE_OUT_MS / 1000 * state->stride;
     int res = pw_stream_connect(state->stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS, &params, 1);
     if (res < 0)
@@ -589,7 +586,7 @@ static int pipewire_stop(AudioID *id)
     pw_thread_loop_lock(state->loop);
     // unset the running flag
     state->is_running = false;
-    if (state->active && state->can_fade)
+    if (state->active)
     {
         // flushing the stream would cut the audio off mid-wave, which clicks, so let on_process fade it out
         // the stream keeps running, for the next utterance to start quickly, and gets paused if there is none
