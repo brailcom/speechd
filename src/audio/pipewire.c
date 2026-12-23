@@ -384,9 +384,10 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
     int format;
     message(4, "entering per-utterance configuration procedure");
+
+    state->stride = track.num_channels * track.bits / 8;
     if (track.bits == 16)
     {
-        state->stride = track.num_channels * sizeof(uint16_t);
         switch (state->id.format)
         {
         case SPD_AUDIO_LE:
@@ -404,7 +405,6 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     }
     else if (track.bits == 8)
     {
-        state->stride = track.num_channels * sizeof(uint8_t);
         format = SPA_AUDIO_FORMAT_S8;
         message(4, "audio format is signed 8 bits");
     }
@@ -413,6 +413,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
         error("invalid audio format specifier");
         return -1;
     }
+
     message(4, "current stride is: %i", state->stride);
     message(4, "the sample rate provided by the module is: %i", track.sample_rate);
     // is this the first time this function is called? then our sentinel value must still be there
