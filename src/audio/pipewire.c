@@ -116,7 +116,7 @@ typedef struct
     struct spa_ringbuffer rb;      // a thread-safe ring buffer implementation which uses atomic operations  to guarantee some semblance of thread safety, therefore it doesn't require a mutex
     char *sample_buffer;           // the heap storage memory which will be backing the atomic ring buffer implementation, it's on the heap because this struct would be transfered across callback functions a lot, and such a large buffer could cause a stack overflow on some hardware architectures
     uint32_t stride;               // the amount of bytes per frame. This is in state because it's computed dynamically, according to each format specifyer
-    uint32_t playback_sample_rate; // store this in here so that we can detect when spd changes the sample rate because of another module
+    uint32_t sample_rate;          // the sample rate of the current format, so that we can detect when spd changes the sample rate because of another module
     int bits;                      // the bits per sample of the current format
     struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
     bool active;                   // whether the stream is active, only accessed with the loop lock held
@@ -368,7 +368,7 @@ static AudioID *pipewire_open(void **pars)
         abort();
     }
     // set sample rate to 0, to then be able to check if this is the first time pipewire_begin has been called. We explicitly set this to 0 as a sentinel value of sorts, because we can't rely on uninitialised memory, as that's unpredictable
-    state->playback_sample_rate = 0;
+    state->sample_rate = 0;
     message(3, "basic soundsystem initialisation completed");
     // start the threaded loop
     pw_thread_loop_start(state->loop);
@@ -416,12 +416,12 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     message(4, "current stride is: %i", state->stride);
     message(4, "the sample rate provided by the module is: %i", track.sample_rate);
     // is this the first time this function is called? then our sentinel value must still be there
-    if (state->playback_sample_rate == 0)
+    if (state->sample_rate == 0)
     {
-        state->playback_sample_rate = track.sample_rate;
+        state->sample_rate = track.sample_rate;
     }
     // if we went here before and we got a new rate from spd, aka a new module with a different sample rate connected
-    else if (state->playback_sample_rate != 0 && state->playback_sample_rate != track.sample_rate)
+    else if (state->sample_rate != 0 && state->sample_rate != track.sample_rate)
     {
         // then we disconnect the stream, letting the rest of the function reconnect it with the new values, since format was computed before
         message(4, "backend initialised with different sample rate, another module connecting?");
@@ -438,7 +438,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
         pw_thread_loop_unlock(state->loop);
         pthread_mutex_unlock(&state->write_lock);
         // but don't forget to update the value of sample rate we cache, for next time
-        state->playback_sample_rate = track.sample_rate;
+        state->sample_rate = track.sample_rate;
     }
     // otherwise, we went here before, but we got an identical sample rate, so this must be a new utterance begun by the same module. In that case, log that and do nothing more
     else
@@ -447,7 +447,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
         // nothing to do here, so get out
         return 0;
     }
-    params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = state->playback_sample_rate));
+    params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = state->sample_rate));
     message(4, "connecting pipewire stream");
     pw_thread_loop_lock(state->loop);
     state->bits = track.bits;
@@ -462,7 +462,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
         error("cannot connect stream: %s (%s)", spa_strerror(res), stream_error ? stream_error : "no details from pipewire");
         pw_thread_loop_unlock(state->loop);
         // forget the sample rate, so that the next call tries to connect again
-        state->playback_sample_rate = 0;
+        state->sample_rate = 0;
         return -1;
     }
 
