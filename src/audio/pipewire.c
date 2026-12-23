@@ -118,6 +118,7 @@ typedef struct
     uint32_t stride;               // the amount of bytes per frame. This is in state because it's computed dynamically, according to each format specifyer
     uint32_t sample_rate;          // the sample rate of the current format, so that we can detect when spd changes the sample rate because of another module
     int bits;                      // the bits per sample of the current format
+    enum spa_audio_format format;  // the pw format of the current format
     struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
     bool active;                   // whether the stream is active, only accessed with the loop lock held
     pthread_mutex_t write_lock;    // makes sure that nothing of a stopped utterance is written after the stop
@@ -354,6 +355,7 @@ static AudioID *pipewire_open(void **pars)
     state->is_running = true;
     pthread_mutex_init(&state->write_lock, NULL);
     state->bits = 0;
+    state->format = SPA_AUDIO_FORMAT_UNKNOWN;
     state->can_fade = false;
     state->fade_bytes = 0;
     state->stop_index = 0;
@@ -421,8 +423,8 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     {
         state->sample_rate = track.sample_rate;
     }
-    // if we went here before and we got a new rate from spd, aka a new module with a different sample rate connected
-    else if (state->sample_rate != 0 && state->sample_rate != track.sample_rate)
+    // if we went here before and we got a new rate from spd, aka a new module with a different sample rate or format connected
+    else if (state->sample_rate != 0 && (state->sample_rate != track.sample_rate || state->format != format))
     {
         // then we disconnect the stream, letting the rest of the function reconnect it with the new values, since format was computed before
         message(4, "backend initialised with different sample rate, another module connecting?");
@@ -452,6 +454,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     message(4, "connecting pipewire stream");
     pw_thread_loop_lock(state->loop);
     state->bits = track.bits;
+    state->format = format;
     state->can_fade = spd_audio_can_fade(state->bits, state->id.format);
     state->fade_bytes = track.sample_rate * FADE_OUT_MS / 1000 * state->stride;
     int res = pw_stream_connect(state->stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS, &params, 1);
