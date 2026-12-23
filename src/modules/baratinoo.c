@@ -2,7 +2,7 @@
  * baratinoo.c - Speech Dispatcher backend for Baratinoo (VoxyGen)
  *
  * Copyright (C) 2016 Brailcom, o.p.s.
- * Copyright (C) 2019-2021 Samuel Thibault <samuel.thibault@ens-lyon.org>
+ * Copyright (C) 2019-2021, 2026 Samuel Thibault <samuel.thibault@ens-lyon.org>
  *
  * This is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by
@@ -951,11 +951,7 @@ static int baratinoo_output_signal(void *private_data, const void *address, int 
 	}
 
 	AudioTrack track;
-#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
-	AudioFormat format = SPD_AUDIO_BE;
-#else
-	AudioFormat format = SPD_AUDIO_LE;
-#endif
+	AudioFormat format = SPD_AUDIO_NATIVE;
 
 	/* We receive 16 bits PCM data */
 	track.num_samples = length / 2; /* 16 bits per sample = 2 bytes */

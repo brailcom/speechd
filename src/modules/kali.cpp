@@ -141,11 +141,7 @@ void module_speak_sync(const char * data, size_t len, SPDMessageType msgtype)
 	kali_stop = 0;
 
 	AudioTrack track;
-#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
-	AudioFormat format = SPD_AUDIO_BE;
-#else
-	AudioFormat format = SPD_AUDIO_LE;
-#endif
+	AudioFormat format = SPD_AUDIO_NATIVE;
 	const AudioTrackKali *wav;
 	char *kali_message;
 

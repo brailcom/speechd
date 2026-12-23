@@ -160,11 +160,7 @@ static int pico_process_tts(void)
 	short outbuf[MAX_OUTBUF_SIZE];
 	pico_Retstring outMessage;
 	AudioTrack track;
-#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
-	AudioFormat format = SPD_AUDIO_BE;
-#else
-	AudioFormat format = SPD_AUDIO_LE;
-#endif
+	AudioFormat format = SPD_AUDIO_NATIVE;
 	pico_Char *buf = picoInp;
 
 	text_remaining = strlen((const char *)buf) + 1;
