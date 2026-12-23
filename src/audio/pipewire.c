@@ -117,10 +117,10 @@ typedef struct
     char *sample_buffer;           // the heap storage memory which will be backing the atomic ring buffer implementation, it's on the heap because this struct would be transfered across callback functions a lot, and such a large buffer could cause a stack overflow on some hardware architectures
     uint32_t stride;               // the amount of bytes per frame. This is in state because it's computed dynamically, according to each format specifyer
     uint32_t playback_sample_rate; // store this in here so that we can detect when spd changes the sample rate because of another module
+    int bits;                      // the bits per sample of the current format
     struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
     bool active;                   // whether the stream is active, only accessed with the loop lock held
     pthread_mutex_t write_lock;    // makes sure that nothing of a stopped utterance is written after the stop
-    int bits;                      // the bits per sample of the current format
     bool can_fade;                 // whether we know how to fade out the current format
     uint32_t fade_bytes;           // the length of a fade-out
     uint32_t stop_index;           // where the stopped utterance ends in the ring buffer
