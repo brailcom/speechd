@@ -121,9 +121,6 @@ struct spd_pa_simple {
 	size_t history_size;
 	size_t history_pos;	/* where the next byte goes */
 	size_t history_fill;
-	/* Whether spd_audio_fade_out() supports the sample format, see
-	   spd_audio_can_fade() */
-	int can_fade;
 	/* Set when a stop has nothing new to fade out: at the start, after a
 	   stop, which fades out (or flushes) what is queued, and after a
 	   drain that succeeded. Cleared by the next write. */
@@ -373,7 +370,6 @@ static spd_pa_simple* spd_pa_simple_new(
 	p->pa_bits = pa_sample_size(ss) * 8;
 	p->pa_format =
 	    ss->format == PA_SAMPLE_S16BE ? SPD_AUDIO_BE : SPD_AUDIO_LE;
-	p->can_fade = spd_audio_can_fade(p->pa_bits, p->pa_format);
 	p->fading = 1;
 	/* One second, far more than the server ever queues */
 	p->history_size = p->bytes_per_s;
@@ -490,7 +486,7 @@ static int spd_pa_simple_do_flush(spd_pa_simple *p, int *rerror) {
 	   stop the same audio a second time */
 	p->fading = 1;
 
-	if (p->can_fade && spd_pa_simple_fade_out(p) == 0)
+	if (spd_pa_simple_fade_out(p) == 0)
 		return 0;
 
 	o = pa_stream_flush(p->stream, success_cb, p);
@@ -599,7 +595,6 @@ static int spd_pa_simple_fade_out(spd_pa_simple *p)
 	}
 	buf = pa_xmalloc0(len);
 	history_get(p, queued, buf, keep + fade);
-	/* TODO: other sample formats, see spd_audio_can_fade() */
 	spd_audio_fade_out(buf + keep, p->pa_bits, p->pa_format,
 			   fade / p->pa_frame_size, p->pa_channels);
 
