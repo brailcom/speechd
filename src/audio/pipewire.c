@@ -382,7 +382,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     const struct spa_pod *params;
     uint8_t buffer[1024];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
-    int format;
+    enum spa_audio_format format;
     message(4, "entering per-utterance configuration procedure");
 
     state->stride = track.num_channels * track.bits / 8;
