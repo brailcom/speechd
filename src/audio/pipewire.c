@@ -418,34 +418,34 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
 
     message(4, "current stride is: %i", state->stride);
     message(4, "the sample rate provided by the module is: %i", track.sample_rate);
-    // is this the first time this function is called? then our sentinel value must still be there
-    if (state->sample_rate == 0)
+    if (state->sample_rate != 0)
     {
-    }
-    // if we went here before and we got a new rate from spd, aka a new module with a different sample rate or format connected
-    else if (state->sample_rate != 0 && (state->sample_rate != track.sample_rate || state->format != format))
-    {
-        // then we disconnect the stream, letting the rest of the function reconnect it with the new values, since format was computed before
-        message(4, "backend initialised with different sample rate, another module connecting?");
-        message(4, "disconnecting the old stream now");
-        pthread_mutex_lock(&state->write_lock);
-        pw_thread_loop_lock(state->loop);
-        pw_stream_disconnect(state->stream);
-        if (state->stops_done != state->stops_requested)
-        {
-            // on_process did not get to drop the stopped utterance
-            state->rb = SPA_RINGBUFFER_INIT();
-            state->stops_done = state->stops_requested;
-        }
-        pw_thread_loop_unlock(state->loop);
-        pthread_mutex_unlock(&state->write_lock);
-    }
-    // otherwise, we went here before, but we got an identical sample rate, so this must be a new utterance begun by the same module. In that case, log that and do nothing more
-    else
-    {
-        message(4, "new utterance from the same configuration, no action taken");
-        // nothing to do here, so get out
-        return 0;
+	// we went here before
+	if (state->sample_rate != track.sample_rate || state->format != format)
+	{
+	    // if we got a new rate from spd, aka a new module with a different sample rate or format connected
+	    // then we disconnect the stream, letting the rest of the function reconnect it with the new values, since format was computed before
+	    message(4, "backend initialised with different sample rate, another module connecting?");
+	    message(4, "disconnecting the old stream now");
+	    pthread_mutex_lock(&state->write_lock);
+	    pw_thread_loop_lock(state->loop);
+	    pw_stream_disconnect(state->stream);
+	    if (state->stops_done != state->stops_requested)
+	    {
+		// on_process did not get to drop the stopped utterance
+		state->rb = SPA_RINGBUFFER_INIT();
+		state->stops_done = state->stops_requested;
+	    }
+	    pw_thread_loop_unlock(state->loop);
+	    pthread_mutex_unlock(&state->write_lock);
+	}
+	// otherwise, we got an identical sample rate and format, so this must be a new utterance begun by the same module, or compatible. In that case, log that and do nothing more
+	else
+	{
+	    message(4, "new utterance from the same configuration, no action taken");
+	    // nothing to do here, so get out
+	    return 0;
+	}
     }
     params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = state->sample_rate));
     message(4, "connecting pipewire stream");
