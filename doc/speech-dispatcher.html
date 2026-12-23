@@ -1603,6 +1603,12 @@ be used.
 inet_socket:host_ip:port
 </pre></div>
 
+<p>The path of a Unix socket must not be empty, nor longer than the system
+allows (107 bytes on Linux); it may contain colons. The
+port of an Inet socket must be a decimal number between 1 and 65535.
+An address breaking these rules, or an Inet address with more
+parameters than host and port, is refused.
+</p>
 <p>Examples of valid address lines are:
 </p><div class="example">
 <pre class="example-preformatted">unix_socket
