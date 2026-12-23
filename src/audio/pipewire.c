@@ -421,7 +421,6 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     // is this the first time this function is called? then our sentinel value must still be there
     if (state->sample_rate == 0)
     {
-        state->sample_rate = track.sample_rate;
     }
     // if we went here before and we got a new rate from spd, aka a new module with a different sample rate or format connected
     else if (state->sample_rate != 0 && (state->sample_rate != track.sample_rate || state->format != format))
@@ -440,8 +439,6 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
         }
         pw_thread_loop_unlock(state->loop);
         pthread_mutex_unlock(&state->write_lock);
-        // but don't forget to update the value of sample rate we cache, for next time
-        state->sample_rate = track.sample_rate;
     }
     // otherwise, we went here before, but we got an identical sample rate, so this must be a new utterance begun by the same module. In that case, log that and do nothing more
     else
@@ -453,6 +450,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
     params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = state->sample_rate));
     message(4, "connecting pipewire stream");
     pw_thread_loop_lock(state->loop);
+    state->sample_rate = track.sample_rate;
     state->bits = track.bits;
     state->format = format;
     state->can_fade = spd_audio_can_fade(state->bits, state->id.format);
