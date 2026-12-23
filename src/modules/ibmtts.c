@@ -1300,11 +1300,7 @@ static gboolean add_audio_to_playback_queue(TEciAudioSamples * audio_chunk, long
 		.num_samples = num_samples,
 		.samples = audio_chunk,
 	};
-#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
-	AudioFormat format = SPD_AUDIO_BE;
-#else
-	AudioFormat format = SPD_AUDIO_LE;
-#endif
+	AudioFormat format = SPD_AUDIO_NATIVE;
 
 	module_tts_output_server(&track, format);
 	return 0;

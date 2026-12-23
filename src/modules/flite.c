@@ -208,11 +208,7 @@ void module_speak_sync(const gchar * data, size_t len, SPDMessageType msgtype)
 	flite_speaking = 1;
 
 	AudioTrack track;
-#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
-	AudioFormat format = SPD_AUDIO_BE;
-#else
-	AudioFormat format = SPD_AUDIO_LE;
-#endif
+	AudioFormat format = SPD_AUDIO_NATIVE;
 	cst_wave *wav;
 	unsigned int pos, first;
 	int bytes;

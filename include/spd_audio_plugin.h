@@ -2,7 +2,7 @@
  * spd_audio_plugin.h -- The SPD Audio Plugin Header
  *
  * Copyright (C) 2004 Brailcom, o.p.s.
- * Copyright (C) 2019-2024 Samuel Thibault <samuel.thibault@ens-lyon.org>
+ * Copyright (C) 2019-2024, 2026 Samuel Thibault <samuel.thibault@ens-lyon.org>
  *
  * This is free software; you can redistribute it and/or modify it under the
  * terms of the GNU Lesser General Public License as published by the Free
@@ -23,6 +23,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <endian.h>
 
 #define SPD_AUDIO_PLUGIN_ENTRY_STR "spd_audio_plugin_get"
 
@@ -33,6 +34,11 @@ extern "C" {
 /* *INDENT-ON* */
 
 typedef enum { SPD_AUDIO_LE, SPD_AUDIO_BE } AudioFormat;
+#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
+#define SPD_AUDIO_NATIVE SPD_AUDIO_BE
+#else
+#define SPD_AUDIO_NATIVE SPD_AUDIO_LE
+#endif
 
 typedef struct {
 	int bits;

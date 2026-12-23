@@ -440,11 +440,7 @@ static SPDVoice **festivalGetVoices(FT_Info * info)
 int festival_send_to_audio(FT_Wave * fwave, int first)
 {
 	AudioTrack track;
-#if defined(BYTE_ORDER) && (BYTE_ORDER == BIG_ENDIAN)
-	AudioFormat format = SPD_AUDIO_BE;
-#else
-	AudioFormat format = SPD_AUDIO_LE;
-#endif
+	AudioFormat format = SPD_AUDIO_NATIVE;
 
 	if (fwave->samples == NULL)
 		return 0;
