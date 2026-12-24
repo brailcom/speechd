@@ -445,7 +445,7 @@ static int pipewire_begin(AudioID *id, AudioTrack track)
 	    return 0;
 	}
     }
-    params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = state->sample_rate));
+    params = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &SPA_AUDIO_INFO_RAW_INIT(.format = format, .channels = track.num_channels, .rate = track.sample_rate));
     message(4, "connecting pipewire stream");
     pw_thread_loop_lock(state->loop);
     state->sample_rate = track.sample_rate;
