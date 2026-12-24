@@ -66,6 +66,14 @@ check_PROGRAMS = \
 	spd_cancel_long_message \
 	spd_set_notifications_all
 
+if pipewire_support
+check_PROGRAMS += pipewire-rate
+TESTS = pipewire-rate
+pipewire_rate_SOURCES = pipewire-rate.c
+pipewire_rate_CPPFLAGS = $(AM_CPPFLAGS) $(pipewire_CFLAGS)
+pipewire_rate_LDADD = $(pipewire_LIBS)
+endif
+
 long_message_SOURCES = long_message.c
 long_message_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
 
