@@ -81,3 +81,101 @@ PY
 ]], [0], [], [])
 
 AT_CLEANUP
+
+AT_SETUP([GenericExecuteSynth gets the text or the SSML])
+AT_KEYWORDS([generic ssml])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+AT_SKIP_IF([test ! -x "$abs_top_builddir/src/modules/sd_generic"])
+
+AT_CHECK([[PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+"$PYTHON" - "$abs_top_builddir/src/modules/sd_generic" <<'PY'
+import os
+import subprocess
+import sys
+
+module = sys.argv[1]
+MESSAGE = "<speak>One. Two &amp; <emphasis>it's \u00e9</emphasis></speak>"
+
+
+def start(name, command):
+    conf = os.path.abspath(name + ".conf")
+    with open(conf, "w") as f:
+        f.write('GenericExecuteSynth "%s"\n' % command)
+        f.write('GenericDefaultCharset "iso-8859-1"\n')
+        f.write('GenericLanguage "en-US" "en" "iso-8859-1"\n')
+        f.write('AddVoice "en-US" "MALE1" "v1"\n')
+        f.write('DefaultVoice "v1"\n')
+    # The process that runs the command does not free everything before it
+    # exits, and the module takes a LeakSanitizer error for a failed command
+    env = dict(os.environ, LSAN_OPTIONS="detect_leaks=0")
+    p = subprocess.Popen([module, conf], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, encoding="utf-8", bufsize=1,
+                         env=env)
+    send(p, "INIT\n", "299 ")
+    return p
+
+
+def send(p, text, *replies):
+    p.stdin.write(text)
+    p.stdin.flush()
+    for reply in replies:
+        while True:
+            line = p.stdout.readline()
+            if not line:
+                raise SystemExit("module exited while waiting for %r" % reply)
+            if line.startswith(reply):
+                break
+            if line.startswith("3"):
+                raise SystemExit("got %r instead of %r" % (line, reply))
+
+
+def check(name, expected):
+    with open(name + ".out", "rb") as f:
+        output = f.read()
+    if output != expected:
+        raise SystemExit("%s: got %r instead of %r" % (name, output, expected))
+
+
+SPOKEN = ("200 OK SPEAKING", "701 BEGIN", "702 END")
+
+# The text comes without its tags, in one command per sentence, even if the
+# command mentions $SSML too
+p = start("DATA", "echo '$DATA' >> DATA.out # $SSML")
+try:
+    send(p, "SPEAK\n%s\n.\n" % MESSAGE, *SPOKEN)
+    check("DATA", b"One.\n Two & it's \xe9\n")
+finally:
+    p.kill()
+    p.wait()
+
+# The SSML comes whole, in a single command. As with $DATA, the module does not
+# wait for what the command leaves in the background
+p = start("SSML", "(sleep 5; touch late) & echo '$SSML' >> SSML.out")
+try:
+    send(p, "SPEAK\n%s\n.\n" % MESSAGE, *SPOKEN)
+    if os.path.exists("late"):
+        raise SystemExit("the module waited for the background process")
+    expected = MESSAGE.encode("iso-8859-1") + b"\n"
+    check("SSML", expected)
+
+    # Characters are not sent as SSML by the server
+    send(p, "CHAR\n<\n.\n", *SPOKEN)
+    expected += b"<speak>&lt;</speak>\n"
+    check("SSML", expected)
+
+    # Too long for a command once the quotes are escaped, this must not stop
+    # the module
+    send(p, "SPEAK\n<speak>%s</speak>\n.\n" % ("'" * 40000),
+         "301 ERROR CANT SPEAK")
+    send(p, "SPEAK\n<speak>short</speak>\n.\n", *SPOKEN)
+    expected += b"<speak>short</speak>\n"
+    check("SSML", expected)
+finally:
+    p.kill()
+    p.wait()
+PY
+]], [0], [], [])
+
+AT_CLEANUP
