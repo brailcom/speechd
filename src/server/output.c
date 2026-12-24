@@ -67,6 +67,7 @@ static void output_open_audio(OutputModule *output)
 	void *pars[9] = { NULL };
 	char min_length[11];
 	char pipewire_latency[12];
+	char pipewire_idle_timeout[12];
 	char *error, *first_error = 0;
 	gchar **outputs;
 	int i;
@@ -80,6 +81,8 @@ static void output_open_audio(OutputModule *output)
 	pars[5] = output->name;
 	snprintf(pipewire_latency, sizeof(pipewire_latency), "%d", GlobalFDSet.audio_pipewire_latency);
 	pars[6] = pipewire_latency;
+	snprintf(pipewire_idle_timeout, sizeof(pipewire_idle_timeout), "%d", GlobalFDSet.audio_pipewire_idle_timeout);
+	pars[7] = pipewire_idle_timeout;
 
 	outputs = g_strsplit(GlobalFDSet.audio_output_method, ",", 0);
 	for (i = 0; NULL != outputs[i]; i++) {

@@ -45,8 +45,8 @@
 // latency to request from the graph when AudioPipewireLatency was not passed, in milliseconds
 // pipewire rounds the period down to a power of two number of frames: 12 ms gives 512 frames at both 44.1 and 48 kHz, 10 ms would give 256
 #define DEFAULT_LATENCY_MS 12
-// after an utterance, keep the stream running this long before pausing it, as pipewire-pulse does for speech-dispatcher's pulse streams
-#define IDLE_PAUSE_SECONDS 5
+// after an utterance, keep the stream running this long before pausing it when AudioPipewireIdleTimeout was not passed, as pipewire-pulse does for speech-dispatcher's pulse streams
+#define DEFAULT_IDLE_TIMEOUT_SECONDS 5
 // how long the fade-out on a stop takes, as in the pulse backend
 #define FADE_OUT_MS 2
 
@@ -119,7 +119,8 @@ typedef struct
     uint32_t sample_rate;          // the sample rate of the current format, so that we can detect when spd changes the sample rate because of another module
     int bits;                      // the bits per sample of the current format
     enum spa_audio_format format;  // the pw format of the current format
-    struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for IDLE_PAUSE_SECONDS
+    struct spa_source *idle_timer; // pauses the stream when no utterance followed the last one for idle_timeout seconds
+    int idle_timeout;              // in seconds, 0 does not pause the stream
     bool active;                   // whether the stream is active, only accessed with the loop lock held
     pthread_mutex_t write_lock;    // makes sure that nothing of a stopped utterance is written after the stop
     uint32_t fade_bytes;           // the length of a fade-out
@@ -306,15 +307,25 @@ static void on_idle_timeout(void *userdata, uint64_t expirations)
     module_state *state = (module_state *)userdata;
     if (state->active)
     {
-        message(4, "no speech for %d seconds, pausing the stream", IDLE_PAUSE_SECONDS);
+        message(4, "no speech for %d seconds, pausing the stream", state->idle_timeout);
         pw_stream_set_active(state->stream, false);
         state->active = false;
     }
 }
 
+// to be called with the loop lock held: pause the stream unless more speech follows within idle_timeout seconds
+static void arm_idle_timer(module_state *state)
+{
+    struct timespec timeout = { .tv_sec = state->idle_timeout, .tv_nsec = 0 };
+    // 0 keeps the stream running
+    if (state->idle_timeout > 0)
+        pw_loop_update_timer(state->inner_loop, state->idle_timer, &timeout, NULL, false);
+}
+
 // open a pipewire connection and initialize a non-blocking main loop
 // pars[1] contains the name of the sink
 // pars[6] contains the latency to request, in milliseconds (AudioPipewireLatency); 0 requests none
+// pars[7] contains how long the stream keeps running without speech before it is paused, in seconds (AudioPipewireIdleTimeout); 0 does not pause it
 static AudioID *pipewire_open(void **pars)
 {
     module_state *state = (module_state *)malloc(sizeof(module_state));
@@ -361,6 +372,9 @@ static AudioID *pipewire_open(void **pars)
     state->stops_done = 0;
     // the stream starts active when it gets connected
     state->active = true;
+    state->idle_timeout = DEFAULT_IDLE_TIMEOUT_SECONDS;
+    if (pars[7] != NULL)
+        state->idle_timeout = atoi(pars[7]);
     state->cycle_bytes = 0;
     if ((state->idle_timer = pw_loop_add_timer(state->inner_loop, on_idle_timeout, state)) == NULL)
     {
@@ -569,9 +583,8 @@ static int pipewire_feed_sync_overlap(AudioID *id, AudioTrack track)
 static int pipewire_end(AudioID *id)
 {
     module_state *state = (module_state *)id;
-    struct timespec timeout = { .tv_sec = IDLE_PAUSE_SECONDS, .tv_nsec = 0 };
     pw_thread_loop_lock(state->loop);
-    pw_loop_update_timer(state->inner_loop, state->idle_timer, &timeout, NULL, false);
+    arm_idle_timer(state);
     pw_thread_loop_unlock(state->loop);
     return 0;
 }
@@ -579,7 +592,6 @@ static int pipewire_end(AudioID *id)
 static int pipewire_stop(AudioID *id)
 {
     module_state *state = (module_state *)id;
-    struct timespec timeout = { .tv_sec = IDLE_PAUSE_SECONDS, .tv_nsec = 0 };
     uint32_t write_index;
     message(4, "stopping audio playback");
     pthread_mutex_lock(&state->write_lock);
@@ -593,7 +605,7 @@ static int pipewire_stop(AudioID *id)
         spa_ringbuffer_get_write_index(&state->rb, &write_index);
         __atomic_store_n(&state->stop_index, write_index, __ATOMIC_RELAXED);
         __atomic_add_fetch(&state->stops_requested, 1, __ATOMIC_RELEASE);
-        pw_loop_update_timer(state->inner_loop, state->idle_timer, &timeout, NULL, false);
+        arm_idle_timer(state);
     }
     else
     {

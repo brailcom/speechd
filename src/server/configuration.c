@@ -190,6 +190,9 @@ GLOBAL_FDSET_OPTION_CB_STR(DefaultModule, output_module)
     GLOBAL_FDSET_OPTION_CB_INT(AudioPulseMinLength, audio_pulse_min_length, 1, "")
     GLOBAL_FDSET_OPTION_CB_INT(AudioPipewireLatency, audio_pipewire_latency,
 			       (val >= 0), "Latency out of range.")
+    GLOBAL_FDSET_OPTION_CB_INT(AudioPipewireIdleTimeout,
+			       audio_pipewire_idle_timeout, (val >= 0),
+			       "Idle timeout out of range.")
 
     GLOBAL_FDSET_OPTION_CB_INT(DefaultRate, msg_settings.rate, (val >= -100)
 			       && (val <= +100), "Rate out of range.")
@@ -466,6 +469,7 @@ configoption_t *load_config_options(int *num_options)
 	ADD_CONFIG_OPTION(AudioPulseDevice, ARG_STR);
 	ADD_CONFIG_OPTION(AudioPulseMinLength, ARG_INT);
 	ADD_CONFIG_OPTION(AudioPipewireLatency, ARG_INT);
+	ADD_CONFIG_OPTION(AudioPipewireIdleTimeout, ARG_INT);
 
 	ADD_CONFIG_OPTION(BeginClient, ARG_STR);
 	ADD_CONFIG_OPTION(EndClient, ARG_NONE);
@@ -503,6 +507,7 @@ void load_default_global_set_options()
 	GlobalFDSet.audio_pulse_device = g_strdup("default");
 	GlobalFDSet.audio_pulse_min_length = 10;
 	GlobalFDSet.audio_pipewire_latency = 12;
+	GlobalFDSet.audio_pipewire_idle_timeout = 5;
 
 	SpeechdOptions.max_history_messages = 10000;
 	SpeechdOptions.max_queue_size = 10000;
