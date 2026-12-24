@@ -37,6 +37,9 @@
 #define MODULE_NAME     "generic"
 #define MODULE_VERSION  "0.2"
 
+/* Linux allows 128KiB per argument, keep some room for the command itself */
+#define GENERIC_MAX_SSML_LENGTH 100000
+
 DECLARE_DEBUG()
 
 /* Thread and process control */
@@ -48,6 +51,8 @@ static sem_t *generic_semaphore;
 
 static char *generic_message;
 static SPDMessageType generic_message_type;
+/* The whole message as SSML, NULL unless GenericExecuteSynth uses $SSML */
+static char *generic_ssml;
 
 static int generic_position = 0;
 static int generic_pause_requested = 0;
@@ -219,10 +224,72 @@ SPDVoice **module_list_voices(void)
 	return module_list_registered_voices();
 }
 
+/* Convert text from UTF-8 to the charset of the current language. Returns a
+ * new string, or NULL on failure. */
+static char *generic_recode(const char *text, gssize len)
+{
+	const char *charset;
+	char *recoded;
+	GError *gerror = NULL;
+
+	assert(generic_msg_language != NULL);
+	charset = generic_msg_language->charset;
+	if (charset == NULL) {
+		DBG("Warning: Preferred charset not specified, recoding to %s", GenericDefaultCharset);
+		charset = GenericDefaultCharset;
+	} else if (strcasecmp(charset, "utf-8") == 0) {
+		return g_strdup(text);
+	}
+
+	DBG("Recoding from UTF-8 to %s...", charset);
+	recoded = g_convert_with_fallback(text, len, charset, "UTF-8",
+					  GenericRecodeFallback, NULL, NULL,
+					  &gerror);
+	if (recoded == NULL) {
+		DBG("Warning: Conversion failed: %d: %s\n", gerror->code, gerror->message);
+		g_error_free(gerror);
+	}
+	return recoded;
+}
+
+/* Return the message as SSML for the $SSML variable, or NULL on failure */
+static char *generic_get_ssml(const char *data, size_t bytes,
+			      SPDMessageType msgtype)
+{
+	char *escaped, *ssml, *recoded;
+	size_t length;
+	const char *p;
+
+	if (msgtype == SPD_MSGTYPE_TEXT) {
+		recoded = generic_recode(data, -1);
+	} else {
+		/* Only text messages come as SSML */
+		escaped = g_markup_escape_text(data, bytes);
+		ssml = g_strdup_printf("<speak>%s</speak>", escaped);
+		g_free(escaped);
+		recoded = generic_recode(ssml, -1);
+		g_free(ssml);
+	}
+	if (recoded == NULL)
+		return NULL;
+
+	/* Each quote takes three more bytes once escaped */
+	length = strlen(recoded);
+	for (p = recoded; *p; p++)
+		if (*p == '\'')
+			length += 3;
+	if (length > GENERIC_MAX_SSML_LENGTH) {
+		DBG("Warning: SSML is too long for a command: %lu bytes\n", (unsigned long)length);
+		g_free(recoded);
+		return NULL;
+	}
+	return recoded;
+}
+
 int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 {
 	char *tmp, *newtmp;
-	GError *gerror = NULL;
+	char *ssml = NULL;
 
 	DBG("speak()\n");
 
@@ -241,6 +308,15 @@ int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 
 	DBG("Requested data (%d): |%s|\n", msgtype, data);
 
+	/* $DATA wins if the command has both: it is run once per piece of text,
+	 * SSML can not be cut like that */
+	if (strstr(GenericExecuteSynth, "$SSML") != NULL
+	    && strstr(GenericExecuteSynth, "$DATA") == NULL) {
+		ssml = generic_get_ssml(data, bytes, msgtype);
+		if (ssml == NULL)
+			return -1;
+	}
+
 	/* TODO: use a generic engine for SPELL, CHAR, KEY */
 	if (msgtype == SPD_MSGTYPE_TEXT)
 	{
@@ -255,43 +331,19 @@ int module_speak(gchar * data, size_t bytes, SPDMessageType msgtype)
 	module_strip_punctuation_some(tmp, GenericStripPunctChars);
 
 	/* Set the appropriate charset */
-	assert(generic_msg_language != NULL);
-	if (generic_msg_language->charset != NULL) {
-		if (strcasecmp(generic_msg_language->charset, "utf-8") != 0) {
-			DBG("Recoding from UTF-8 to %s...",
-			    generic_msg_language->charset);
-			newtmp =
-			    (char *)g_convert_with_fallback(tmp, bytes,
-							    generic_msg_language->charset,
-							    "UTF-8",
-							    GenericRecodeFallback, NULL,
-							    NULL, &gerror);
-			if (tmp != data)
-				g_free(tmp);
-			tmp = newtmp;
-		}
-	} else {
-		DBG("Warning: Preferred charset not specified, recoding to %s", GenericDefaultCharset);
-		newtmp =
-		    (char *)g_convert_with_fallback(tmp, bytes, GenericDefaultCharset,
-						    "UTF-8",
-						    GenericRecodeFallback, NULL,
-						    NULL, &gerror);
-		if (tmp != data)
-			g_free(tmp);
-		tmp = newtmp;
-	}
-
-	if (tmp == NULL) {
-		DBG("Warning: Conversion failed: %d: %s\n", gerror->code, gerror->message);
-		g_error_free(gerror);
+	newtmp = generic_recode(tmp, bytes);
+	g_free(tmp);
+	if (newtmp == NULL) {
+		g_free(ssml);
 		return -1;
 	}
 
-	generic_message = tmp;
+	g_free(generic_ssml);
+	generic_ssml = ssml;
+	generic_message = newtmp;
 	generic_message_type = msgtype;
 
-	DBG("Converted data to (%d): |%s|\n", msgtype, tmp);
+	DBG("Converted data to (%d): |%s|\n", msgtype, newtmp);
 
 	/* Send semaphore signal to the speaking thread */
 	g_atomic_int_set(&generic_speaking, 1);
@@ -496,6 +548,7 @@ void *_generic_speak(void *nothing)
 		case 0:{
 				char *e_string;
 				char *p;
+				const char *variable;
 				char *tmpdir, *homedir;
 				const char *helper;
 
@@ -561,13 +614,14 @@ void *_generic_speak(void *nothing)
 				}
 
 				/* Cut it into two strings */
-				p = strstr(e_string, "$DATA");
+				variable = generic_ssml != NULL ? "$SSML" : "$DATA";
+				p = strstr(e_string, variable);
 				if (p == NULL)
 					exit(1);
 				*p = 0;
 				execute_synth_str1 = g_strdup(e_string);
 				execute_synth_str2 =
-				    g_strdup(p + (strlen("$DATA")));
+				    g_strdup(p + (strlen(variable)));
 
 				g_free(e_string);
 
@@ -581,12 +635,18 @@ void *_generic_speak(void *nothing)
 		default:
 			/* This is the parent. Send data to the child. */
 
-			generic_position =
-			    module_parent_wfork(module_pipe, generic_message,
-						generic_message_type,
-						GenericMaxChunkLength,
-						GenericDelimiters,
-						&generic_pause_requested);
+			if (generic_ssml != NULL) {
+				/* The child already has the whole message */
+				module_parent_dp_init(module_pipe);
+				module_parent_dp_close(module_pipe);
+			} else {
+				generic_position =
+				    module_parent_wfork(module_pipe, generic_message,
+							generic_message_type,
+							GenericMaxChunkLength,
+							GenericDelimiters,
+							&generic_pause_requested);
+			}
 
 			DBG("Waiting for child...");
 			ret = waitpid(generic_pid, &status, 0);
@@ -636,16 +696,21 @@ void _generic_child(TModuleDoublePipe dpipe, const size_t maxlen)
 
 	DBG("Entering child loop\n");
 	while (1) {
-		/* Read the waiting data */
-		text = g_malloc((maxlen + 1) * sizeof(char));
-		bytes = module_child_dp_read(dpipe, text, maxlen);
-		DBG("read %d bytes in child", bytes);
-		if (bytes == 0) {
-			g_free(text);
-			generic_child_close(dpipe);
-		}
+		if (generic_ssml != NULL) {
+			text = g_strdup(generic_ssml);
+			bytes = strlen(text);
+		} else {
+			/* Read the waiting data */
+			text = g_malloc((maxlen + 1) * sizeof(char));
+			bytes = module_child_dp_read(dpipe, text, maxlen);
+			DBG("read %d bytes in child", bytes);
+			if (bytes == 0) {
+				g_free(text);
+				generic_child_close(dpipe);
+			}
 
-		text[bytes] = 0;
+			text[bytes] = 0;
+		}
 		DBG("text read is: |%s|\n", text);
 
 		/* Escape any quotes */
@@ -703,6 +768,10 @@ void _generic_child(TModuleDoublePipe dpipe, const size_t maxlen)
 
 		g_free(text);
 		g_string_free(message, 1);
+
+		/* The whole message was spoken at once */
+		if (generic_ssml != NULL)
+			generic_child_close(dpipe);
 
 		DBG("child->parent: ok, send more data");
 		module_child_dp_write(dpipe, "C", 1);

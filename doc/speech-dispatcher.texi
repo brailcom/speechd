@@ -954,6 +954,15 @@ the command.
 The text data that should be said. The string's characters that would interfere
 with bash processing are already escaped. However, it may be necessary to put
 double quotes around it (like this: @code{\"$DATA\"}).
+@item @code{$SSML}
+The whole message as SSML, with its tags, for synthesizers that support it. Use
+it instead of @code{$DATA}: the command is then run once per message rather than
+once per piece of text, so a pause has no effect until the end of the message.
+It must be put between single quotes (like this: @code{\'$SSML\'}).
+@code{GenericStripPunctChars} is not applied to it. Synthesizers normally expect
+SSML in UTF-8, so set @code{GenericDefaultCharset} to @code{utf-8} and do not set
+another character set in @code{GenericLanguage}. Messages of more than about
+100,000 bytes are refused.
 @item @code{$LANGUAGE}
 The language identification string (it's defined by GenericLanguage).
 @item @code{$VOICE}
@@ -971,6 +980,13 @@ Here is an example from @file{etc/speech-dispatcher/modules/epos-generic.conf}
 GenericExecuteSynth \
 "epos-say -o --language $LANGUAGE --voice $VOICE --init_f $PITCH --init_t $RATE \
 \"$DATA\" | sed -e s+unknown.*$++ >/tmp/epos-said.wav && play /tmp/epos-said.wav >/dev/null"
+@end example
+
+And here is an example for a synthesizer that supports SSML:
+@example
+GenericDefaultCharset "utf-8"
+GenericExecuteSynth \
+"printf %s \'$SSML\' | espeak-ng -m --stdin --stdout | $PLAY_COMMAND"
 @end example
 @end defvr
 
