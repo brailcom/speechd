@@ -65,6 +65,10 @@ typedef struct spd_pa_simple spd_pa_simple;
 typedef struct {
 	AudioID id;
 	spd_pa_simple *pa_simple;
+	/* pulse_stop() runs in another thread than the playback functions, which
+	 * close and reopen the connection: this lock keeps pa_simple valid while
+	 * pulse_stop() uses it.  Only the playback thread changes pa_simple. */
+	pthread_mutex_t conn_lock;
 	char *pa_server;
 	char *pa_device;
 	char *pa_name;
@@ -999,16 +1003,19 @@ static int _pulse_open(spd_pulse_id_t * id, int sample_rate,
 		client_name = strdup("speech-dispatcher");
 
 	/* Open new connection */
-	if (!
-	    (id->pa_simple =
-	     spd_pa_simple_new(id->pa_server, client_name,
-			   id->pa_device, "playback",
-			   &ss, &buffAttr, &error))) {
+	spd_pa_simple *simple =
+	    spd_pa_simple_new(id->pa_server, client_name,
+			      id->pa_device, "playback",
+			      &ss, &buffAttr, &error);
+	if (!simple) {
 		fprintf(stderr, __FILE__ ": pa_simple_new() failed: %s\n",
 			pa_strerror(error));
 		free(client_name);
 		return 1;
 	}
+	pthread_mutex_lock(&id->conn_lock);
+	id->pa_simple = simple;
+	pthread_mutex_unlock(&id->conn_lock);
 	free(client_name);
 	return 0;
 }
@@ -1018,10 +1025,12 @@ static int _pulse_open(spd_pulse_id_t * id, int sample_rate,
 /* changes in audio parameters. */
 static void pulse_connection_close(spd_pulse_id_t * pulse_id)
 {
+	pthread_mutex_lock(&pulse_id->conn_lock);
 	if (pulse_id->pa_simple != NULL) {
 		spd_pa_simple_free(pulse_id->pa_simple);
 		pulse_id->pa_simple = NULL;
 	}
+	pthread_mutex_unlock(&pulse_id->conn_lock);
 	/* Make the next pulse_begin open a new connection, e.g. after a write
 	 * error when the sound server went away */
 	pulse_id->pa_current_rate = -1;
@@ -1048,6 +1057,7 @@ static AudioID *pulse_open(void **pars)
 	pulse_id->id.format = SPD_AUDIO_LE;
 #endif
 	pulse_id->pa_simple = NULL;
+	pthread_mutex_init(&pulse_id->conn_lock, NULL);
 	pulse_id->pa_server = NULL;
 	pulse_id->pa_device = (char *)pars[3];
 	pulse_id->pa_name = (char *)pars[5];
@@ -1066,6 +1076,7 @@ static AudioID *pulse_open(void **pars)
 
 	ret = _pulse_open(pulse_id, DEF_RATE, DEF_CHANNELS, DEF_BYTES_PER_SAMPLE);
 	if (ret) {
+		pthread_mutex_destroy(&pulse_id->conn_lock);
 		g_free(pulse_id);
 		pulse_id = NULL;
 	}
@@ -1220,8 +1231,10 @@ static int pulse_stop(AudioID * id)
 {
 	spd_pulse_id_t *pulse_id = (spd_pulse_id_t *) id;
 
+	pthread_mutex_lock(&pulse_id->conn_lock);
 	if (pulse_id->pa_simple != NULL)
 		spd_pa_simple_flush(pulse_id->pa_simple);
+	pthread_mutex_unlock(&pulse_id->conn_lock);
 
 	return 0;
 }
@@ -1230,6 +1243,7 @@ static int pulse_close(AudioID * id)
 {
 	spd_pulse_id_t *pulse_id = (spd_pulse_id_t *) id;
 	pulse_connection_close(pulse_id);
+	pthread_mutex_destroy(&pulse_id->conn_lock);
 	g_free(pulse_id);
 	id = NULL;
 
