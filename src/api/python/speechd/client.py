@@ -590,6 +590,14 @@ class SSIPClient(object):
             raise SSIPCommunicationError(
                 "Unknown or unsupported communication method in %s: '%s'"
                 % (source, text))
+        if connection_args['communication_method'] == CommunicationMethod.UNIX_SOCKET:
+            # As _validate_unix_socket_path in libspeechd
+            path = connection_args['socket_path']
+            if len(os.fsencode(path)) > paths.MAX_UNIX_SOCKET_PATH_LENGTH:
+                raise SSIPCommunicationError(
+                    "Unix socket path longer than %d bytes: '%s' (in %s: '%s')"
+                    % (paths.MAX_UNIX_SOCKET_PATH_LENGTH, path, source,
+                       text))
         return connection_args
 
     def _get_server_address(self, address):

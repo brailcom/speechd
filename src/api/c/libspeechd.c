@@ -237,19 +237,16 @@ static int _in_range(int value, int min, int max)
    *error otherwise. */
 static int _validate_unix_socket_path(const char *path, char **error)
 {
-	const size_t max_path_length =
-	    sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1;
-
 	if (_is_null_or_empty(path)) {
 		/* path is NULL or empty; NULL cannot be passed to %s */
 		*error = g_strdup_printf("No Unix socket path: %s",
 					 path ? "''" : "NULL");
 		return -1;
 	}
-	if (strlen(path) > max_path_length) {
+	if (strlen(path) > MAX_UNIX_SOCKET_PATH_LENGTH) {
 		*error = g_strdup_printf
-		    ("Unix socket path longer than %zu bytes: '%s'",
-		     max_path_length, path);
+		    ("Unix socket path longer than %d bytes: '%s'",
+		     MAX_UNIX_SOCKET_PATH_LENGTH, path);
 		return -1;
 	}
 	return 0;

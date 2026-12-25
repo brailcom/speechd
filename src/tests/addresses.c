@@ -223,6 +223,8 @@ static void print_parsed(const char *address)
 
 int main(int argc, char *argv[])
 {
+	/* Not MAX_UNIX_SOCKET_PATH_LENGTH, so that the checks below also
+	   verify the value that configure computed */
 	size_t max = sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1;
 
 	/* Run by autospawn as "--spawn --communication-method METHOD ...":

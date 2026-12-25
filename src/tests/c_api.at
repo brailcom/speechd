@@ -27,6 +27,12 @@ AT_CLEANUP
 # the same messages.
 AT_SETUP([address rules])
 AT_KEYWORDS([addresses python client])
+max=$MAX_UNIX_SOCKET_PATH_LENGTH
+zeros=`printf "%0*d" $max 0`
+# A path of max bytes, and one with fewer characters but more bytes
+longest=/${zeros#0}
+accents=/`printf "%0*d" \`expr $max / 2 + 1\` 0 | sed "s/0/\`printf '\303\251'\`/g"`
+
 # Each rule is a line "ADDRESS|valid: PARSED", where PARSED is the
 # address with every parameter given, or "ADDRESS|MESSAGE". The address
 # "(unset)" stands for SPEECHD_ADDRESS not being set.
@@ -41,6 +47,10 @@ valid ()
 invalid ()
 {
   echo "$2|$1 in SPEECHD_ADDRESS: '$2'"
+}
+too_long ()
+{
+  echo "unix_socket:$1|Unix socket path longer than $max bytes: '$1' (in SPEECHD_ADDRESS: 'unix_socket:$1')"
 }
 
 # More digits than Python converts to an integer by default
@@ -59,6 +69,7 @@ valid "unix_socket" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
 valid "unix_socket:/run/test.sock"
 valid "unix_socket:/run/a:b.sock"
 valid "unix_socket:/run/a b.sock"
+valid "unix_socket:$longest"
 valid "inet_socket" "inet_socket:127.0.0.1:6560"
 valid "inet_socket:192.168.0.34" "inet_socket:192.168.0.34:6560"
 valid "inet_socket:192.168.0.34:1"
@@ -73,6 +84,8 @@ invalid "Unknown or unsupported communication method" "tcp:/run/test.sock"
 invalid "Unknown or unsupported communication method" "unix_sockets"
 invalid "Unknown or unsupported communication method" "Unix_socket"
 invalid "Empty Unix socket path" "unix_socket:"
+too_long "${longest}0"
+too_long "$accents"
 invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:"
 invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:0"
 invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:000"
