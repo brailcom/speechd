@@ -49,7 +49,8 @@ int ivona_punct_mode = 0;
 /* Internal functions prototypes */
 static int ivona_get_msgpart(struct dumbtts_conf *conf, SPDMessageType type,
 			     char **msg, char *icon, char **buf, int *len,
-			     int cap_mode, char *delimeters, int punct_mode,
+			     int cap_mode, char *delimeters,
+			     char *delimeters_nospace, int punct_mode,
 			     char *punct_some);
 static void ivona_set_volume(signed int volume);
 static void ivona_set_punctuation_mode(SPDPunctuation punct_mode);
@@ -60,6 +61,7 @@ static void _ivona_speak(char *ivona_message, SPDMessageType ivona_message_type)
 int ivona_stop = 0;
 
 MOD_OPTION_1_STR(IvonaDelimiters);
+MOD_OPTION_1_STR(IvonaDelimitersNoSpace);
 MOD_OPTION_1_STR(IvonaPunctuationSome);
 MOD_OPTION_1_INT(IvonaMinCapLet);
 MOD_OPTION_1_STR(IvonaSoundIconPath);
@@ -81,6 +83,7 @@ int module_load(void)
 	REGISTER_DEBUG();
 
 	MOD_OPTION_1_STR_REG(IvonaDelimiters, ".;:,!?");
+	MOD_OPTION_1_STR_REG(IvonaDelimitersNoSpace, "");
 	MOD_OPTION_1_INT_REG(IvonaMinCapLet, 0);
 	MOD_OPTION_1_STR_REG(IvonaSoundIconPath,
 			     "/usr/share/sound/sound-icons/");
@@ -116,6 +119,7 @@ int module_init(char **status_info)
 	ivona_conf = dumbtts_TTSInit(IvonaSpeakerLanguage);
 
 	DBG("IvonaDelimiters = %s\n", IvonaDelimiters);
+	DBG("IvonaDelimitersNoSpace = %s\n", IvonaDelimitersNoSpace);
 
 	ivona_speaking = 0;
 
@@ -239,7 +243,8 @@ static int get_unichar(char **str)
 
 static int ivona_get_msgpart(struct dumbtts_conf *conf, SPDMessageType type,
 			     char **msg, char *icon, char **buf, int *len,
-			     int cap_mode, char *delimeters, int punct_mode,
+			     int cap_mode, char *delimeters,
+			     char *delimeters_nospace, int punct_mode,
 			     char *punct_some)
 {
 	int rc;
@@ -323,7 +328,8 @@ static int ivona_get_msgpart(struct dumbtts_conf *conf, SPDMessageType type,
 	case SPD_MSGTYPE_TEXT:
 		pos = 0;
 		bytes =
-		    module_get_message_part(*msg, xbuf, &pos, 1023, delimeters);
+		    module_get_message_part(*msg, xbuf, &pos, 1023, delimeters,
+					    delimeters_nospace);
 		DBG("Got bytes %d, %s", bytes, xbuf);
 		if (bytes <= 0) {
 			*msg = NULL;
@@ -427,6 +433,7 @@ static void _ivona_speak(char *ivona_message, SPDMessageType ivona_message_type)
 						 &msg, icon, &buf, &len,
 						 ivona_cap_mode,
 						 IvonaDelimiters,
+						 IvonaDelimitersNoSpace,
 						 ivona_punct_mode,
 						 IvonaPunctuationSome))
 			{
@@ -458,7 +465,8 @@ static void _ivona_speak(char *ivona_message, SPDMessageType ivona_message_type)
 			if (!ivona_get_msgpart
 			    (ivona_conf, ivona_message_type, &msg,
 			     next_icon, &buf, &len, ivona_cap_mode,
-			     IvonaDelimiters, ivona_punct_mode,
+			     IvonaDelimiters, IvonaDelimitersNoSpace,
+			     ivona_punct_mode,
 			     IvonaPunctuationSome)) {
 				if (buf && *buf) {
 					next_offset = 0;
