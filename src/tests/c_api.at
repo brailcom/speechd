@@ -137,11 +137,8 @@ for line in sys.stdin.buffer:
     sys.stdout.buffer.write(os.fsencode("%s|%s\n" % (address, parse(address))))
 ]])
 if test "x$TEST_PYTHON_ENABLED" = xyes; then
-  AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" parse.py <expout]], [0], [expout])
+  SPD_USE_PYTHON_CLIENT
+  AT_CHECK(["$PYTHON" parse.py <expout], [0], [expout])
 fi
 AT_CLEANUP
 

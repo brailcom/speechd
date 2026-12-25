@@ -18,15 +18,10 @@ AT_BANNER([Python client])
 AT_SETUP([Python client connection error, Unix socket])
 AT_KEYWORDS([python client])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
 # Python warns on stderr, with ResourceWarning, of a socket left open
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" -W default::ResourceWarning - <<'PY'
+AT_CHECK([["$PYTHON" -W default::ResourceWarning - <<'PY'
 import speechd
 
 try:
@@ -47,14 +42,9 @@ AT_CLEANUP
 AT_SETUP([Python client connection error, inet socket])
 AT_KEYWORDS([python client])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - <<'PY'
+AT_CHECK([["$PYTHON" - <<'PY'
 import socket
 import speechd
 
@@ -81,7 +71,7 @@ AT_CLEANUP
 AT_SETUP([Python client host resolution])
 AT_KEYWORDS([python client])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
 # A server that claims to start but does not, so that the client
 # connects again
@@ -90,12 +80,7 @@ echo spawned >>spawn.log
 ]])
 chmod +x spawn
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-SPEECHD_CMD="$PWD/spawn" \
+AT_CHECK([[SPEECHD_CMD="$PWD/spawn" \
 "$PYTHON" - <<'PY'
 import socket
 import speechd
@@ -145,14 +130,9 @@ AT_CLEANUP
 AT_SETUP([Python client connection error, unknown host])
 AT_KEYWORDS([python client])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-SPEECHD_CMD=false \
+AT_CHECK([[SPEECHD_CMD=false \
 "$PYTHON" - <<'PY'
 import socket
 import speechd
@@ -179,17 +159,12 @@ AT_CLEANUP
 AT_SETUP([Python client address argument])
 AT_KEYWORDS([python client address])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
 # The test "address rules" checks how addresses are parsed; here, only
 # that the argument goes before SPEECHD_ADDRESS unless it is empty, and
 # is named in errors
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-SPEECHD_ADDRESS=unix_socket:/nonexistent/variable.sock \
+AT_CHECK([[SPEECHD_ADDRESS=unix_socket:/nonexistent/variable.sock \
 "$PYTHON" - <<'PY'
 import speechd
 
