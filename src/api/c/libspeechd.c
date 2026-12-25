@@ -297,7 +297,6 @@ SPDConnectionAddress *spd_get_default_address(char **error)
 		address->unix_socket_name = _get_default_unix_socket_name();
 	} else {
 		pa = g_strsplit(env_address, ":", 0);
-		assert(pa);
 		if (!g_strcmp0(pa[0], "unix_socket") || pa[0] == NULL) {	// Unix sockets
 			address->method = SPD_METHOD_UNIX_SOCKET;
 			/* The path is all that follows the first colon,
