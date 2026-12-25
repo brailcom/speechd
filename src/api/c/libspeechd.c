@@ -201,12 +201,13 @@ void SPDConnectionAddress__free(SPDConnectionAddress * address)
 #define TCP_PORT_MAX 65535
 
 /* Returns the port written in s, a decimal number between TCP_PORT_MIN
- * and TCP_PORT_MAX, or 0 if s is not such a number. */
+ * and TCP_PORT_MAX without leading zeros, or 0 if s is not such a
+ * number. */
 static int _parse_port(const char *s)
 {
 	int port = 0;
 
-	if (*s == '\0')
+	if (*s == '\0' || *s == '0')
 		return 0;
 	for (; *s != '\0'; s++) {
 		if (!g_ascii_isdigit(*s))

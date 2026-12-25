@@ -233,6 +233,7 @@ int main(int argc, char *argv[])
 	check_inet("inet_socket:192.168.0.34:65535", "192.168.0.34", 65535);
 	check_refused("inet_socket:127.0.0.1:", "between 1 and 65535");
 	check_refused("inet_socket:127.0.0.1:0", "between 1 and 65535");
+	check_refused("inet_socket:127.0.0.1:06560", "between 1 and 65535");
 	check_refused("inet_socket:127.0.0.1:65536", "between 1 and 65535");
 	check_refused("inet_socket:127.0.0.1:656O", "between 1 and 65535");
 	check_refused("inet_socket:127.0.0.1:+80", "between 1 and 65535");
