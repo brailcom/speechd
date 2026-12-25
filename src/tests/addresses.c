@@ -34,6 +34,17 @@
 
 static int failures = 0;
 
+/* Describes address in the syntax of SPEECHD_ADDRESS, with every
+ * parameter given. */
+static char *describe(const SPDConnectionAddress *address)
+{
+	if (address->method == SPD_METHOD_UNIX_SOCKET)
+		return g_strdup_printf("unix_socket:%s",
+				       address->unix_socket_name);
+	return g_strdup_printf("inet_socket:%s:%d", address->inet_socket_host,
+			       address->inet_socket_port);
+}
+
 /* Connect to a Unix socket of the given path length, and check whether
  * the connection is refused because the path is too long. */
 static void check_path_length(size_t length, int too_long)
@@ -186,6 +197,30 @@ static void check_inet_spawn(char *host, const char *expected)
 	free(error);
 }
 
+/* Take address as SPEECHD_ADDRESS, and print it as parsed, or the reason
+ * why it is refused. The address "(unset)" stands for no variable. */
+static void print_parsed(const char *address)
+{
+	SPDConnectionAddress *parsed;
+	char *error = NULL;
+	char *description;
+
+	if (!strcmp(address, "(unset)"))
+		unsetenv("SPEECHD_ADDRESS");
+	else
+		setenv("SPEECHD_ADDRESS", address, 1);
+	parsed = spd_get_default_address(&error);
+	if (parsed) {
+		description = describe(parsed);
+		printf("valid: %s\n", description);
+		g_free(description);
+	} else {
+		printf("%s\n", error);
+	}
+	free(error);
+	SPDConnectionAddress__free(parsed);
+}
+
 int main(int argc, char *argv[])
 {
 	size_t max = sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1;
@@ -196,6 +231,11 @@ int main(int argc, char *argv[])
 	if (argc > 1 && !strcmp(argv[1], "--spawn")) {
 		fprintf(stderr, "spawn with %s", argc > 3 ? argv[3] : "?");
 		return 1;
+	}
+	/* Run by the test "address rules" as "--parse ADDRESS" */
+	if (argc == 3 && !strcmp(argv[1], "--parse")) {
+		print_parsed(argv[2]);
+		return 0;
 	}
 	setenv("SPEECHD_CMD", argv[0], 1);
 

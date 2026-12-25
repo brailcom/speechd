@@ -24,7 +24,7 @@ A more convenient interface is provided by the 'Speaker' class.
 
 #TODO: Blocking variants for speak, char, key, sound_icon.
 
-import socket, os, subprocess, time, tempfile
+import socket, os, re, subprocess, time, tempfile
 
 try:
     import threading
@@ -511,6 +511,8 @@ class SSIPClient(object):
     """Default port number for server connections."""
     DEFAULT_SOCKET_PATH = paths.DEFAULT_SOCKET_PATH
     """Default name of the communication unix socket"""
+    _TCP_PORT_MIN = 1
+    _TCP_PORT_MAX = 65535
     
     def __init__(self, name, component='default', user='unknown', address=None,
                  autospawn=None):
@@ -533,22 +535,80 @@ class SSIPClient(object):
         Dispatcher documentation.
         """
 
-        _home = os.path.expanduser("~")
-        _runtime_dir = os.environ.get('XDG_RUNTIME_DIR', os.environ.get('XDG_CACHE_HOME', os.path.join(_home, '.cache')))
-        _sock_path = os.path.join(_runtime_dir, self.DEFAULT_SOCKET_PATH)
-        # Resolve connection parameters:
+        connection_args = self._get_server_address(address)
+        self._connect_with_autospawn(connection_args, autospawn)
+        self._initialize_connection(user, name, component)
+
+    @classmethod
+    def _parse_port(cls, text):
+        """Return the port written in text, a decimal number between
+        _TCP_PORT_MIN and _TCP_PORT_MAX without leading zeros, or None if
+        text is not such a number."""
+        # At most 5 digits, as int() raises ValueError for thousands of them
+        if not re.fullmatch("[1-9][0-9]{0,4}", text):
+            return None
+        port = int(text)
+        if cls._TCP_PORT_MIN <= port <= cls._TCP_PORT_MAX:
+            return port
+        return None
+
+    def _parse_address(self, text, source, default_socket_path):
+        """Parse text, one address in the syntax of SPEECHD_ADDRESS coming
+        from source (named in error messages), with the rules of
+        _parse_address in libspeechd, and return its connection
+        arguments.  Raise SSIPCommunicationError if it is invalid."""
         connection_args = {'communication_method': CommunicationMethod.UNIX_SOCKET,
-                           'socket_path': _sock_path,
+                           'socket_path': default_socket_path,
                            'host': self.DEFAULT_HOST,
                            'port': self.DEFAULT_PORT,
                            }
-        # Respect address method argument and SPEECHD_ADDRESS environemt variable
-        _address = address or os.environ.get("SPEECHD_ADDRESS")        
+        method, colon, path = text.partition(":")
+        if method == CommunicationMethod.UNIX_SOCKET:
+            # The path is all that follows the first colon, colons included
+            if colon:
+                if not path:
+                    raise SSIPCommunicationError(
+                        "Empty Unix socket path in %s: '%s'" % (source, text))
+                connection_args['socket_path'] = path
+        elif method == CommunicationMethod.INET_SOCKET:
+            connection_args['communication_method'] = method
+            params = text.split(":")
+            if len(params) > 3:
+                raise SSIPCommunicationError(
+                    "Too many ':' in %s: '%s'" % (source, text))
+            if len(params) == 3:
+                port = self._parse_port(params[2])
+                if port is None:
+                    raise SSIPCommunicationError(
+                        "Port not a number between %d and %d in %s: '%s'"
+                        % (self._TCP_PORT_MIN, self._TCP_PORT_MAX, source,
+                           text))
+                connection_args['port'] = port
+            if len(params) >= 2:
+                connection_args['host'] = params[1]
+        else:
+            raise SSIPCommunicationError(
+                "Unknown or unsupported communication method in %s: '%s'"
+                % (source, text))
+        return connection_args
 
-        if _address:
-            connection_args.update(self._connection_arguments_from_address(_address))
-        self._connect_with_autospawn(connection_args, autospawn)
-        self._initialize_connection(user, name, component)
+    def _get_server_address(self, address):
+        """Return the connection arguments of the server address: address,
+        the argument of the constructor, if given, else SPEECHD_ADDRESS,
+        else the default address."""
+        home = os.path.expanduser("~")
+        runtime_dir = os.environ.get('XDG_RUNTIME_DIR', os.environ.get('XDG_CACHE_HOME', os.path.join(home, '.cache')))
+        default_socket_path = os.path.join(runtime_dir, self.DEFAULT_SOCKET_PATH)
+        if address:
+            return self._parse_address(address, "the address argument",
+                                       default_socket_path)
+        env_address = os.environ.get("SPEECHD_ADDRESS")
+        if env_address:
+            return self._parse_address(env_address, "SPEECHD_ADDRESS",
+                                       default_socket_path)
+        return self._parse_address(CommunicationMethod.UNIX_SOCKET,
+                                   "the default address",
+                                   default_socket_path)
 
     def _connect_with_autospawn(self, connection_args, autospawn):
         """Establish new connection (and/or autospawn server)"""
@@ -591,33 +651,6 @@ class SSIPClient(object):
                       CallbackType.RESUME):
             self._conn.send_command('SET', 'self', 'NOTIFICATION', event, 'on')
 
-    def _connection_arguments_from_address(self, address):
-        """Parse a Speech Dispatcher address line and return a dictionary
-        of connection arguments"""
-        connection_args = {}
-        address_params = address.split(":")
-        try:
-            _method = address_params[0]
-        except:
-            raise SSIPCommunicationError("Wrong format of server address")
-        connection_args['communication_method'] = _method
-        if _method == CommunicationMethod.UNIX_SOCKET:
-            try:
-                connection_args['socket_path'] = address_params[1]
-            except IndexError:
-                pass # The additional parameters was not set, let's stay with defaults
-        elif _method == CommunicationMethod.INET_SOCKET:
-            try:
-                connection_args['host'] = address_params[1]
-                connection_args['port'] = int(address_params[2])
-            except ValueError: # Failed conversion to int
-                raise SSIPCommunicationError("Third parameter of inet_socket address must be a port number")
-            except IndexError:
-                pass # The additional parameters was not set, let's stay with defaults
-        else:
-            raise SSIPCommunicationError("Unknown communication method in address.");
-        return connection_args
-    
     def __del__(self):
         """Close the connection"""
         self.close()
