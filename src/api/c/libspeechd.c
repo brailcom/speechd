@@ -280,11 +280,18 @@ static int _validate_address(const SPDConnectionAddress * address,
 }
 
 /* Returns NULL if host can be the host of an Inet address, or else what
-   is wrong with it. */
+   is wrong with it. Digits and dots alone must be a full IPv4 address.
+   This is stricter than getaddrinfo(), which would read 192.168.34 as
+   192.168.0.34, and look for 999.998.997.996 as a name. */
 static const char *_check_host(const char *host)
 {
+	struct in_addr ip;
+
 	if (*host == '\0')
 		return "Empty host";
+	if (host[strspn(host, "0123456789.")] == '\0'
+	    && inet_pton(AF_INET, host, &ip) != 1)
+		return "Malformed IPv4 address";
 	return NULL;
 }
 

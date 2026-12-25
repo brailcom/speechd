@@ -546,9 +546,15 @@ class SSIPClient(object):
     @staticmethod
     def _check_host(host):
         """Return None if host can be the host of an Inet address, or else
-        what is wrong with it."""
+        what is wrong with it.  Digits and dots alone must be a full IPv4
+        address, as in _check_host in libspeechd."""
         if not host:
             return "Empty host"
+        if re.fullmatch("[0-9.]+", host):
+            try:
+                socket.inet_pton(socket.AF_INET, host)
+            except socket.error:
+                return "Malformed IPv4 address"
         return None
 
     @classmethod
