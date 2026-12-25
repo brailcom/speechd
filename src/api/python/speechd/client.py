@@ -618,13 +618,24 @@ class SSIPClient(object):
                                    "the default address",
                                    default_socket_path)
 
+    @staticmethod
+    def _resolve_host(connection_args):
+        """Return the IP address of the host of an Inet socket, or None
+        for a Unix socket."""
+        if connection_args['communication_method'] != CommunicationMethod.INET_SOCKET:
+            return None
+        host = connection_args['host']
+        try:
+            return socket.gethostbyname(host)
+        except socket.error as ex:
+            raise SSIPCommunicationError("Can't resolve host " + host,
+                                         original_exception = ex)
+
     def _connect_with_autospawn(self, connection_args, autospawn):
         """Establish new connection (and/or autospawn server)"""
         # Resolved only once, so that the address checked before autospawn
         # is the one connections are made to, as in libspeechd
-        ip_address = None
-        if connection_args['communication_method'] == CommunicationMethod.INET_SOCKET:
-            ip_address = socket.gethostbyname(connection_args['host'])
+        ip_address = self._resolve_host(connection_args)
         try:
             self._conn = _SSIP_Connection(ip_address=ip_address,
                                           **connection_args)

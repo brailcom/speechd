@@ -141,6 +141,40 @@ AT_CHECK([cat spawn.log], [0], [spawned
 
 AT_CLEANUP
 
+AT_SETUP([Python client connection error, unknown host])
+AT_KEYWORDS([python client])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+
+AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
+LC_ALL=C \
+PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+PYTHONPATH="$test_pythonpath" \
+SPEECHD_CMD=false \
+"$PYTHON" - <<'PY'
+import socket
+import speechd
+
+
+def gethostbyname(host):
+    raise socket.gaierror(socket.EAI_NONAME, "unknown")
+
+
+# Do not depend on the resolver of the system
+socket.gethostbyname = gethostbyname
+try:
+    speechd.SSIPClient("test", address="inet_socket:test.host")
+except speechd.SSIPCommunicationError as e:
+    print(e.description())
+    print(type(e.original_exception()).__name__)
+PY
+]], [0], [[Can't resolve host test.host
+gaierror
+]], [])
+
+AT_CLEANUP
+
 AT_SETUP([Python client address argument])
 AT_KEYWORDS([python client address])
 
