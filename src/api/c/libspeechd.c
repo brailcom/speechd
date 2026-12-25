@@ -296,7 +296,7 @@ static SPDConnectionAddress *_parse_address(const char *text,
 	address->dbus_bus = NULL;
 
 	pa = g_strsplit(text, ":", 0);
-	if (!g_strcmp0(pa[0], "unix_socket") || pa[0] == NULL) {	// Unix sockets
+	if (!g_strcmp0(pa[0], "unix_socket")) {	// Unix sockets
 		address->method = SPD_METHOD_UNIX_SOCKET;
 		/* The path is all that follows the first colon, colons
 		   included */
@@ -359,7 +359,7 @@ SPDConnectionAddress *spd_get_default_address(char **error)
 {
 	const gchar *env_address = g_getenv("SPEECHD_ADDRESS");
 
-	if (env_address == NULL)
+	if (_is_null_or_empty(env_address))
 		return _parse_address("unix_socket", "the default address",
 				      error);
 	return _parse_address(env_address, "SPEECHD_ADDRESS", error);

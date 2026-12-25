@@ -1371,7 +1371,8 @@ address. Clients should respect the @var{SPEECHD_ADDRESS} environment
 variable @xref{Setting Communication Method}, unless the user
 overrides its value by settings in the client application
 itself. Clients should fallback to the default address, if neither the
-environment variable or their specific configuration is set.
+environment variable or their specific configuration is set.  An empty
+@var{SPEECHD_ADDRESS} is the same as an unset one.
 
 The default communication address currently is:
 
