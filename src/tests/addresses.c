@@ -237,7 +237,7 @@ int main(int argc, char *argv[])
 	check_refused("inet_socket:127.0.0.1:+80", "between 1 and 65535");
 	check_refused("inet_socket:127.0.0.1:6560:x", "Too many ':'");
 
-	check_refused("tcp", "Unknown");
+	check_refused("tcp", "in SPEECHD_ADDRESS: 'tcp'");
 
 	{
 		/* Paths of max + 1 and max bytes, the slash included */
@@ -246,6 +246,7 @@ int main(int argc, char *argv[])
 		char *longest = g_strdup_printf("unix_socket:/%s", value + 1);
 
 		check_refused(too_long, "Unix socket path longer than");
+		check_refused(too_long, "in SPEECHD_ADDRESS: 'unix_socket:/xxx");
 		check_unix(longest, longest + strlen("unix_socket:"));
 		g_free(longest);
 		g_free(too_long);

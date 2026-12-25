@@ -281,9 +281,14 @@ static int _validate_address(const SPDConnectionAddress * address,
 	return 0;
 }
 
-SPDConnectionAddress *spd_get_default_address(char **error)
+/* Parses text, which must not be NULL: one address in the syntax of
+   SPEECHD_ADDRESS, coming from source (named in error messages).
+   Validates it, and returns the address, or NULL with the reason in
+   *error. */
+static SPDConnectionAddress *_parse_address(const char *text,
+					    const char *source,
+					    char **error)
 {
-	const gchar *env_address = g_getenv("SPEECHD_ADDRESS");
 	gchar **pa;		/* parsed address */
 	const char *path;	/* Unix socket path */
 	char *err = NULL;
@@ -292,66 +297,74 @@ SPDConnectionAddress *spd_get_default_address(char **error)
 	address->inet_socket_host = NULL;
 	address->dbus_bus = NULL;
 
-	if (env_address == NULL) {	// Default method = unix sockets
+	pa = g_strsplit(text, ":", 0);
+	if (!g_strcmp0(pa[0], "unix_socket") || pa[0] == NULL) {	// Unix sockets
 		address->method = SPD_METHOD_UNIX_SOCKET;
-		address->unix_socket_name = _get_default_unix_socket_name();
-	} else {
-		pa = g_strsplit(env_address, ":", 0);
-		if (!g_strcmp0(pa[0], "unix_socket") || pa[0] == NULL) {	// Unix sockets
-			address->method = SPD_METHOD_UNIX_SOCKET;
-			/* The path is all that follows the first colon,
-			   colons included */
-			path = strchr(env_address, ':');
-			if (path == NULL) {
-				address->unix_socket_name =
-				    _get_default_unix_socket_name();
-			} else {
-				path++;
-				if (*path == '\0')
-					err = g_strdup_printf
-					    ("Empty Unix socket path in SPEECHD_ADDRESS: '%s'",
-					     env_address);
-				else
-					address->unix_socket_name =
-					    strdup(path);
-			}
-		} else if (!g_strcmp0(pa[0], "inet_socket")) {	// Inet sockets
-			address->method = SPD_METHOD_INET_SOCKET;
-			if (pa[1] == NULL) {
-				address->inet_socket_host = strdup("127.0.0.1");
-				address->inet_socket_port = 6560;
-			} else if (pa[2] == NULL) {
-				address->inet_socket_host = strdup(pa[1]);
-				address->inet_socket_port = SPEECHD_DEFAULT_PORT;
-			} else if (pa[3] != NULL) {
+		/* The path is all that follows the first colon, colons
+		   included */
+		path = strchr(text, ':');
+		if (path == NULL) {
+			address->unix_socket_name =
+			    _get_default_unix_socket_name();
+		} else {
+			path++;
+			if (*path == '\0')
 				err = g_strdup_printf
-				    ("Too many ':' in SPEECHD_ADDRESS: '%s'",
-				     env_address);
-			} else {
-				address->inet_socket_port = _parse_port(pa[2]);
-				if (address->inet_socket_port == 0)
-					err = g_strdup_printf
-					    ("Port not a number between %d and %d in SPEECHD_ADDRESS: '%s'",
-					     TCP_PORT_MIN, TCP_PORT_MAX,
-					     env_address);
-				else
-					address->inet_socket_host =
-					    strdup(pa[1]);
-			}
-		} else {	// Unknown or unsupported method requested
-			err = strdup
-			    ("Unknown or unsupported communication method");
+				    ("Empty Unix socket path in %s: '%s'",
+				     source, text);
+			else
+				address->unix_socket_name = strdup(path);
 		}
-		g_strfreev(pa);
+	} else if (!g_strcmp0(pa[0], "inet_socket")) {	// Inet sockets
+		address->method = SPD_METHOD_INET_SOCKET;
+		if (pa[1] == NULL) {
+			address->inet_socket_host = strdup("127.0.0.1");
+			address->inet_socket_port = 6560;
+		} else if (pa[2] == NULL) {
+			address->inet_socket_host = strdup(pa[1]);
+			address->inet_socket_port = SPEECHD_DEFAULT_PORT;
+		} else if (pa[3] != NULL) {
+			err = g_strdup_printf("Too many ':' in %s: '%s'",
+					      source, text);
+		} else {
+			address->inet_socket_port = _parse_port(pa[2]);
+			if (address->inet_socket_port == 0)
+				err = g_strdup_printf
+				    ("Port not a number between %d and %d in %s: '%s'",
+				     TCP_PORT_MIN, TCP_PORT_MAX, source, text);
+			else
+				address->inet_socket_host = strdup(pa[1]);
+		}
+	} else {	// Unknown or unsupported method requested
+		err = g_strdup_printf
+		    ("Unknown or unsupported communication method in %s: '%s'",
+		     source, text);
 	}
-	if (!err)
-		_validate_address(address, &err);
+	g_strfreev(pa);
+	if (!err) {
+		char *reason = NULL;
+		if (_validate_address(address, &reason) < 0) {
+			err = g_strdup_printf("%s (in %s: '%s')", reason, source,
+					      text);
+			g_free(reason);
+		}
+	}
 	if (err) {
 		*error = err;
 		SPDConnectionAddress__free(address);
 		address = NULL;
 	}
 	return address;
+}
+
+SPDConnectionAddress *spd_get_default_address(char **error)
+{
+	const gchar *env_address = g_getenv("SPEECHD_ADDRESS");
+
+	if (env_address == NULL)
+		return _parse_address("unix_socket", "the default address",
+				      error);
+	return _parse_address(env_address, "SPEECHD_ADDRESS", error);
 }
 
 static void _init_debug(void)
