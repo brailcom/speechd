@@ -189,7 +189,11 @@ class _SSIP_Connection(object):
 
         try:
             self._socket = socket.socket(socket_family, socket.SOCK_STREAM)
-            self._socket.connect(socket_connect_args)
+            try:
+                self._socket.connect(socket_connect_args)
+            except socket.error:
+                self._socket.close()
+                raise
         except socket.error as ex:
             raise SSIPCommunicationError("Can't open socket using method "
                                          + communication_method

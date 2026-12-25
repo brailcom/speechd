@@ -20,12 +20,13 @@ AT_KEYWORDS([python client])
 
 AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
 
+# Python warns on stderr, with ResourceWarning, of a socket left open
 AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
 LC_ALL=C \
 PYTHONDONTWRITEBYTECODE=1 \
 PYTHONNOUSERSITE=1 \
 PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - <<'PY'
+"$PYTHON" -W default::ResourceWarning - <<'PY'
 import speechd
 
 try:
