@@ -639,6 +639,17 @@ AC_ARG_WITH([default-audio-method],
 	[])
 AC_SUBST([default_audio_method])
 
+# The maximum length of a Unix socket path, without its final null byte,
+# for libspeechd and the Python client. AC_COMPUTE_INT only compiles, so
+# it gives the value of the target when cross-compiling.
+AC_COMPUTE_INT([MAX_UNIX_SOCKET_PATH_LENGTH],
+	[sizeof(((struct sockaddr_un *)0)->sun_path) - 1],
+	[#include <sys/un.h>],
+	[AC_MSG_ERROR([cannot compute the maximum length of a Unix socket path])])
+AC_SUBST([MAX_UNIX_SOCKET_PATH_LENGTH])
+AC_DEFINE_UNQUOTED([MAX_UNIX_SOCKET_PATH_LENGTH], [$MAX_UNIX_SOCKET_PATH_LENGTH],
+	[Maximum length of a Unix socket path, without its final null byte])
+
 # We'll build these modules:
 AC_SUBST([audio_dlopen])
 AC_SUBST([audio_dlopen_modules])

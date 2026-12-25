@@ -18,12 +18,10 @@ AT_BANNER([Generic module])
 AT_SETUP([GenericStopSynth is run on stop])
 AT_KEYWORDS([generic stop])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON
 AT_SKIP_IF([test ! -x "$abs_top_builddir/src/modules/sd_generic"])
 
-AT_CHECK([[PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-"$PYTHON" - "$abs_top_builddir/src/modules/sd_generic" <<'PY'
+AT_CHECK([["$PYTHON" - "$abs_top_builddir/src/modules/sd_generic" <<'PY'
 import os
 import subprocess
 import sys
