@@ -99,6 +99,9 @@ invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:+80"
 invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:-1"
 invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34: 80"
 invalid "Too many ':'" "inet_socket:192.168.0.34:6560:x"
+invalid "Empty host" "inet_socket:"
+invalid "Empty host" "inet_socket::6560"
+invalid "Empty host" "inet_socket::0"
 ) >rules
 
 cat rules >expout

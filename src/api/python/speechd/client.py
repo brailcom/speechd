@@ -543,6 +543,14 @@ class SSIPClient(object):
         self._connect_with_autospawn(connection_args, autospawn)
         self._initialize_connection(user, name, component)
 
+    @staticmethod
+    def _check_host(host):
+        """Return None if host can be the host of an Inet address, or else
+        what is wrong with it."""
+        if not host:
+            return "Empty host"
+        return None
+
     @classmethod
     def _parse_port(cls, text):
         """Return the port written in text, a decimal number between
@@ -580,6 +588,12 @@ class SSIPClient(object):
             if len(params) > 3:
                 raise SSIPCommunicationError(
                     "Too many ':' in %s: '%s'" % (source, text))
+            if len(params) >= 2:
+                host_error = self._check_host(params[1])
+                if host_error:
+                    raise SSIPCommunicationError(
+                        "%s in %s: '%s'" % (host_error, source, text))
+                connection_args['host'] = params[1]
             if len(params) == 3:
                 port = self._parse_port(params[2])
                 if port is None:
@@ -588,8 +602,6 @@ class SSIPClient(object):
                         % (self._TCP_PORT_MIN, self._TCP_PORT_MAX, source,
                            text))
                 connection_args['port'] = port
-            if len(params) >= 2:
-                connection_args['host'] = params[1]
         else:
             raise SSIPCommunicationError(
                 "Unknown or unsupported communication method in %s: '%s'"

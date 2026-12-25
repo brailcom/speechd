@@ -1352,6 +1352,7 @@ inet_socket:host_ip:port
 
 The path of a Unix socket must not be empty, nor longer than the system
 allows (107 bytes on Linux); it may contain colons. The
+host of an Inet socket must not be empty. The
 port of an Inet socket must be a decimal number between 1 and 65535,
 without leading zeros.
 An address breaking these rules, or an Inet address with more

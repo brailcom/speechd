@@ -279,6 +279,15 @@ static int _validate_address(const SPDConnectionAddress * address,
 	return 0;
 }
 
+/* Returns NULL if host can be the host of an Inet address, or else what
+   is wrong with it. */
+static const char *_check_host(const char *host)
+{
+	if (*host == '\0')
+		return "Empty host";
+	return NULL;
+}
+
 /* Parses text, which must not be NULL: one address in the syntax of
    SPEECHD_ADDRESS, coming from source (named in error messages).
    Validates it, and returns the address, or NULL with the reason in
@@ -289,6 +298,7 @@ static SPDConnectionAddress *_parse_address(const char *text,
 {
 	gchar **pa;		/* parsed address */
 	const char *path;	/* Unix socket path */
+	const char *host_error;
 	char *err = NULL;
 	SPDConnectionAddress *address = malloc(sizeof(SPDConnectionAddress));
 	address->unix_socket_name = NULL;
@@ -318,12 +328,15 @@ static SPDConnectionAddress *_parse_address(const char *text,
 		if (pa[1] == NULL) {
 			address->inet_socket_host = strdup("127.0.0.1");
 			address->inet_socket_port = 6560;
+		} else if (pa[2] != NULL && pa[3] != NULL) {
+			err = g_strdup_printf("Too many ':' in %s: '%s'",
+					      source, text);
+		} else if ((host_error = _check_host(pa[1])) != NULL) {
+			err = g_strdup_printf("%s in %s: '%s'", host_error,
+					      source, text);
 		} else if (pa[2] == NULL) {
 			address->inet_socket_host = strdup(pa[1]);
 			address->inet_socket_port = SPEECHD_DEFAULT_PORT;
-		} else if (pa[3] != NULL) {
-			err = g_strdup_printf("Too many ':' in %s: '%s'",
-					      source, text);
 		} else {
 			address->inet_socket_port = _parse_port(pa[2]);
 			if (address->inet_socket_port == 0)
