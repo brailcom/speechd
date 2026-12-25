@@ -160,26 +160,27 @@ static void check_refused(const char *value, const char *refusal)
 	free(error);
 }
 
-/* Check that autospawn is not attempted for an Inet address that is
- * not local. 0.0.0.0 is not taken as local, as only 127.x.x.x is, and
- * connecting to it fails at once. */
-static void check_remote_spawn(void)
+/* Open a connection with autospawn to a port of host where no server
+ * listens, and check that the error contains expected: that the server
+ * was started, or why it was not. */
+static void check_inet_spawn(char *host, const char *expected)
 {
 	SPDConnectionAddress address = { 0 };
 	SPDConnection *conn;
 	char *error = NULL;
 
 	address.method = SPD_METHOD_INET_SOCKET;
-	address.inet_socket_host = "0.0.0.0";
+	address.inet_socket_host = host;
 	address.inet_socket_port = 1;
 	conn = spd_open2("addresses", NULL, NULL, SPD_MODE_SINGLE, &address,
 			 1, &error);
 	if (conn) {
-		printf("FAIL: remote address: connected\n");
+		printf("FAIL: spawn on %s: connected\n", host);
 		spd_close(conn);
 		failures++;
-	} else if (!strstr(error, "Autospawn: Not attempted")) {
-		printf("FAIL: remote address: %s\n", error);
+	} else if (!strstr(error, expected)) {
+		printf("FAIL: spawn on %s: %s, expected '%s'\n", host, error,
+		       expected);
 		failures++;
 	}
 	free(error);
@@ -237,7 +238,7 @@ int main(int argc, char *argv[])
 	check_refused("inet_socket:127.0.0.1:+80", "between 1 and 65535");
 	check_refused("inet_socket:127.0.0.1:6560:x", "Too many ':'");
 
-	check_refused("tcp", "Unknown");
+	check_refused("tcp", "in SPEECHD_ADDRESS: 'tcp'");
 
 	{
 		/* Paths of max + 1 and max bytes, the slash included */
@@ -246,13 +247,19 @@ int main(int argc, char *argv[])
 		char *longest = g_strdup_printf("unix_socket:/%s", value + 1);
 
 		check_refused(too_long, "Unix socket path longer than");
+		check_refused(too_long, "in SPEECHD_ADDRESS: 'unix_socket:/xxx");
 		check_unix(longest, longest + strlen("unix_socket:"));
 		g_free(longest);
 		g_free(too_long);
 		g_free(value);
 	}
 
-	check_remote_spawn();
+	check_inet_spawn("127.0.0.1", "spawn with inet_socket");
+	/* Local even where it resolves to an IPv6 address first */
+	check_inet_spawn("localhost", "spawn with inet_socket");
+	/* Not local, as only 127.x.x.x is, and connecting to it fails at
+	   once */
+	check_inet_spawn("0.0.0.0", "Autospawn: Not attempted");
 
 	return failures ? 1 : 0;
 }

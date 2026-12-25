@@ -167,10 +167,12 @@ class _SSIP_Connection(object):
                           705: CallbackType.RESUME,
                           }
 
-    def __init__(self, communication_method, socket_path, host, port):
+    def __init__(self, communication_method, socket_path, host, port,
+                 ip_address):
         """Init connection: open the socket to server,
         initialize buffers, launch a communication handling
-        thread.
+        thread.  An Inet socket connects to ip_address, the address of
+        host, which only error messages use.
         """
 
         if communication_method == CommunicationMethod.UNIX_SOCKET:
@@ -180,7 +182,7 @@ class _SSIP_Connection(object):
         elif communication_method == CommunicationMethod.INET_SOCKET:
             assert host and port
             socket_family = socket.AF_INET
-            socket_connect_args = (socket.gethostbyname(host), port)
+            socket_connect_args = (ip_address, port)
             location = "%s:%s" % (host, port)
         else:
             raise ValueError("Unsupported communication method")
@@ -550,19 +552,26 @@ class SSIPClient(object):
 
     def _connect_with_autospawn(self, connection_args, autospawn):
         """Establish new connection (and/or autospawn server)"""
+        # Resolved only once, so that the address checked before autospawn
+        # is the one connections are made to, as in libspeechd
+        ip_address = None
+        if connection_args['communication_method'] == CommunicationMethod.INET_SOCKET:
+            ip_address = socket.gethostbyname(connection_args['host'])
         try:
-            self._conn = _SSIP_Connection(**connection_args)
+            self._conn = _SSIP_Connection(ip_address=ip_address,
+                                          **connection_args)
         except SSIPCommunicationError as ce:
             # Suppose server might not be running, try the autospawn mechanism
             if autospawn != False:
                 # Autospawn is however not guaranteed to start the server. The server
                 # will decide, based on it's configuration, whether to honor the request.
                 try:
-                    self._server_spawn(connection_args)
+                    self._server_spawn(connection_args, ip_address)
                 except SpawnError as se:
                     ce.set_additional_exception(se)
                     raise ce
-                self._conn = _SSIP_Connection(**connection_args)
+                self._conn = _SSIP_Connection(ip_address=ip_address,
+                                              **connection_args)
             else:
                 raise
 
@@ -613,30 +622,22 @@ class SSIPClient(object):
         """Close the connection"""
         self.close()
 
-    def _server_spawn(self, connection_args):
-        """Attempts to spawn the speech-dispatcher server."""
+    def _server_spawn(self, connection_args, ip_address):
+        """Attempts to spawn the speech-dispatcher server.  ip_address is
+        the address of the host, or None for a Unix socket."""
         # Check whether we are not connecting to a remote host
         # TODO: This is a hack. inet sockets specific code should
         # belong to _SSIPConnection. We do not however have an _SSIPConnection
         # yet.
         if connection_args['communication_method'] == 'inet_socket':
-            addrinfos = socket.getaddrinfo(connection_args['host'],
-                                           connection_args['port'])
-            # Check resolved addrinfos for presence of localhost
-            ip_addresses = [addrinfo[4][0] for addrinfo in addrinfos]
-            localhost=False
-            for ip in ip_addresses:
-                if ip.startswith("127.") or ip == "::1":
-                    connection_args['host'] = ip
-                    localhost=True
-            if not localhost:
-                # The hostname didn't resolve on localhost in neither case,
+            if not ip_address.startswith("127."):
+                # The hostname didn't resolve on localhost,
                 # do not spawn server on localhost...
                 raise SpawnError(
                     "Can't start server automatically (autospawn), requested address %s "
                     "resolves on %s which seems to be a remote host. You must start the "
                     "server manually or choose another connection address." % (connection_args['host'],
-                                                                               str(ip_addresses),))
+                                                                               ip_address))
         cmd = os.getenv("SPEECHD_CMD")
         if not cmd:
             cmd = paths.SPD_SPAWN_CMD
