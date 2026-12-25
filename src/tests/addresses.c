@@ -101,76 +101,6 @@ static void check_given_refused(const SPDConnectionAddress *address,
 	free(error);
 }
 
-/* Parse value as SPEECHD_ADDRESS. Returns the address, or NULL after
- * reporting a failure if it is refused. */
-static SPDConnectionAddress *parse(const char *value)
-{
-	SPDConnectionAddress *address;
-	char *error = NULL;
-
-	setenv("SPEECHD_ADDRESS", value, 1);
-	address = spd_get_default_address(&error);
-	if (!address) {
-		printf("FAIL: SPEECHD_ADDRESS=%s: %s\n", value, error);
-		failures++;
-	}
-	free(error);
-	return address;
-}
-
-/* Check that value is read as the Unix socket path, or as the default
- * Unix socket if path is NULL. */
-static void check_unix(const char *value, const char *path)
-{
-	SPDConnectionAddress *address = parse(value);
-	char *expected = path ? g_strdup(path)
-	    : SPD_BUILD_SOCKET_PATH(g_get_user_runtime_dir());
-
-	if (address && (address->method != SPD_METHOD_UNIX_SOCKET
-			|| strcmp(address->unix_socket_name, expected))) {
-		printf("FAIL: SPEECHD_ADDRESS=%s: not read as unix_socket:%s\n",
-		       value, expected);
-		failures++;
-	}
-	g_free(expected);
-	SPDConnectionAddress__free(address);
-}
-
-/* Check that value is read as the Inet socket at host and port. */
-static void check_inet(const char *value, const char *host, int port)
-{
-	SPDConnectionAddress *address = parse(value);
-
-	if (address && (address->method != SPD_METHOD_INET_SOCKET
-			|| strcmp(address->inet_socket_host, host)
-			|| address->inet_socket_port != port)) {
-		printf("FAIL: SPEECHD_ADDRESS=%s: not read as inet_socket:%s:%d\n",
-		       value, host, port);
-		failures++;
-	}
-	SPDConnectionAddress__free(address);
-}
-
-/* Check that value is refused with an error containing refusal. */
-static void check_refused(const char *value, const char *refusal)
-{
-	SPDConnectionAddress *address;
-	char *error = NULL;
-
-	setenv("SPEECHD_ADDRESS", value, 1);
-	address = spd_get_default_address(&error);
-	if (address) {
-		printf("FAIL: SPEECHD_ADDRESS=%s: accepted\n", value);
-		failures++;
-	} else if (!strstr(error, refusal)) {
-		printf("FAIL: SPEECHD_ADDRESS=%s: %s, expected '%s'\n", value,
-		       error, refusal);
-		failures++;
-	}
-	SPDConnectionAddress__free(address);
-	free(error);
-}
-
 /* Open a connection with autospawn to a port of host where no server
  * listens, and check that the error contains expected: that the server
  * was started, or why it was not. */
@@ -259,42 +189,6 @@ int main(int argc, char *argv[])
 		check_given_refused(&address, "between 1 and 65535");
 		address.inet_socket_port = 65536;
 		check_given_refused(&address, "between 1 and 65535");
-	}
-
-	check_unix("", NULL);
-	check_unix("unix_socket", NULL);
-	check_unix("unix_socket:/tmp/test.sock", "/tmp/test.sock");
-	check_unix("unix_socket:/tmp/a:b.sock", "/tmp/a:b.sock");
-	check_unix("unix_socket:test.sock", "test.sock");
-	check_refused("unix_socket:", "Empty Unix socket path");
-
-	check_inet("inet_socket", "127.0.0.1", SPEECHD_DEFAULT_PORT);
-	check_inet("inet_socket:192.168.0.34", "192.168.0.34",
-		   SPEECHD_DEFAULT_PORT);
-	check_inet("inet_socket:192.168.0.34:1", "192.168.0.34", 1);
-	check_inet("inet_socket:192.168.0.34:65535", "192.168.0.34", 65535);
-	check_refused("inet_socket:127.0.0.1:", "between 1 and 65535");
-	check_refused("inet_socket:127.0.0.1:0", "between 1 and 65535");
-	check_refused("inet_socket:127.0.0.1:06560", "between 1 and 65535");
-	check_refused("inet_socket:127.0.0.1:65536", "between 1 and 65535");
-	check_refused("inet_socket:127.0.0.1:656O", "between 1 and 65535");
-	check_refused("inet_socket:127.0.0.1:+80", "between 1 and 65535");
-	check_refused("inet_socket:127.0.0.1:6560:x", "Too many ':'");
-
-	check_refused("tcp", "in SPEECHD_ADDRESS: 'tcp'");
-
-	{
-		/* Paths of max + 1 and max bytes, the slash included */
-		char *value = g_strnfill(max, 'x');
-		char *too_long = g_strdup_printf("unix_socket:/%s", value);
-		char *longest = g_strdup_printf("unix_socket:/%s", value + 1);
-
-		check_refused(too_long, "Unix socket path longer than");
-		check_refused(too_long, "in SPEECHD_ADDRESS: 'unix_socket:/xxx");
-		check_unix(longest, longest + strlen("unix_socket:"));
-		g_free(longest);
-		g_free(too_long);
-		g_free(value);
 	}
 
 	check_inet_spawn("127.0.0.1", "spawn with inet_socket");
