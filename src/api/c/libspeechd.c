@@ -406,6 +406,9 @@ SPDConnection *spd_open(const char *client_name, const char *connection_name,
 static char *resolve_host(char *host_name_or_ip, int *is_localhost,
 			  gchar ** error)
 {
+	/* The caller connects with IPv4 only, whereas localhost, among
+	   others, may resolve to an IPv6 address first */
+	struct addrinfo hints = { .ai_family = AF_INET };
 	struct addrinfo *addr_result;
 	int err;
 	char *resolve_buffer = malloc(MAX_IP_SIZE * sizeof(char));
@@ -419,7 +422,7 @@ static char *resolve_host(char *host_name_or_ip, int *is_localhost,
 		return NULL;
 	}
 
-	err = getaddrinfo(host_name_or_ip, 0, NULL, &addr_result);
+	err = getaddrinfo(host_name_or_ip, 0, &hints, &addr_result);
 	if (err) {
 		*error =
 		    g_strdup_printf("Can't resolve address %d due to error %s:",

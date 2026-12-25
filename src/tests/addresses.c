@@ -160,26 +160,27 @@ static void check_refused(const char *value, const char *refusal)
 	free(error);
 }
 
-/* Check that autospawn is not attempted for an Inet address that is
- * not local. 0.0.0.0 is not taken as local, as only 127.x.x.x is, and
- * connecting to it fails at once. */
-static void check_remote_spawn(void)
+/* Open a connection with autospawn to a port of host where no server
+ * listens, and check that the error contains expected: that the server
+ * was started, or why it was not. */
+static void check_inet_spawn(char *host, const char *expected)
 {
 	SPDConnectionAddress address = { 0 };
 	SPDConnection *conn;
 	char *error = NULL;
 
 	address.method = SPD_METHOD_INET_SOCKET;
-	address.inet_socket_host = "0.0.0.0";
+	address.inet_socket_host = host;
 	address.inet_socket_port = 1;
 	conn = spd_open2("addresses", NULL, NULL, SPD_MODE_SINGLE, &address,
 			 1, &error);
 	if (conn) {
-		printf("FAIL: remote address: connected\n");
+		printf("FAIL: spawn on %s: connected\n", host);
 		spd_close(conn);
 		failures++;
-	} else if (!strstr(error, "Autospawn: Not attempted")) {
-		printf("FAIL: remote address: %s\n", error);
+	} else if (!strstr(error, expected)) {
+		printf("FAIL: spawn on %s: %s, expected '%s'\n", host, error,
+		       expected);
 		failures++;
 	}
 	free(error);
@@ -253,7 +254,12 @@ int main(int argc, char *argv[])
 		g_free(value);
 	}
 
-	check_remote_spawn();
+	check_inet_spawn("127.0.0.1", "spawn with inet_socket");
+	/* Local even where it resolves to an IPv6 address first */
+	check_inet_spawn("localhost", "spawn with inet_socket");
+	/* Not local, as only 127.x.x.x is, and connecting to it fails at
+	   once */
+	check_inet_spawn("0.0.0.0", "Autospawn: Not attempted");
 
 	return failures ? 1 : 0;
 }
