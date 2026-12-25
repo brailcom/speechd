@@ -537,6 +537,9 @@ in the server configuration.
 Client applications will respect the @emph{SPEECHD_ADDRESS} environment
 variable.  The method ('@code{unix_socket}' or '@code{inet_socket}')
 is optionally followed by it's parameters separated by a colon.
+When it is not set, they respect the @emph{SPEECHD_ADDRESSES}
+environment variable, a comma-separated list of addresses tried in
+order.
 For an exact description, please  @xref{Address specification}.
 
 An example of launching Speech Dispatcher using unix_sockets
@@ -1352,7 +1355,10 @@ inet_socket:host_ip:port
 
 The path of a Unix socket must not be empty, nor longer than the system
 allows (107 bytes on Linux); it may contain colons. The
-port of an Inet socket must be a decimal number between 1 and 65535.
+host of an Inet socket must not be empty and, if it contains only digits
+and dots, must be an IPv4 address in full, such as 192.168.0.34. The
+port of an Inet socket must be a decimal number between 1 and 65535,
+without leading zeros.
 An address breaking these rules, or an Inet address with more
 parameters than host and port, is refused.
 
@@ -1370,7 +1376,43 @@ address. Clients should respect the @var{SPEECHD_ADDRESS} environment
 variable @xref{Setting Communication Method}, unless the user
 overrides its value by settings in the client application
 itself. Clients should fallback to the default address, if neither the
-environment variable or their specific configuration is set.
+environment variable or their specific configuration is set.  An empty
+@var{SPEECHD_ADDRESS} is the same as an unset one.
+
+Several addresses can be given, separated by commas, in the
+@var{SPEECHD_ADDRESSES} environment variable, which is also the same as
+unset when it is empty.  For instance, the following value makes clients
+look first for a server run system-wide and listening on
+@file{/run/speech-dispatcher/speechd.sock}, then for the user's own
+server, at the default per-user socket:
+
+@example
+unix_socket:/run/speech-dispatcher/speechd.sock,unix_socket
+@end example
+
+Clients try the address of @var{SPEECHD_ADDRESS} alone if it is set, and
+then do not read @var{SPEECHD_ADDRESSES}.  Otherwise they try, in order,
+the addresses of @var{SPEECHD_ADDRESSES}, or, if it is not set either,
+those of the default list chosen when building Speech Dispatcher
+(@code{configure --with-default-server-addresses}, @code{unix_socket} by
+default), which the C function
+@code{spd_get_default_server_addresses} returns; they connect to the
+first one that accepts.  When none accepts, autospawn starts a server at
+the address of @var{SPEECHD_ADDRESS}, or else at the first element of
+the list in use (@var{SPEECHD_ADDRESSES} or the default list) that is
+exactly @code{unix_socket}, the per-user socket, and nowhere if that
+list has none: a spawned server listens at the address of its own
+configuration, by default the per-user socket, not at the one that the
+client passes to it.
+
+An element of the list that is empty or invalid (spaces are not
+stripped, so a space makes the element invalid) is skipped, so that the
+other addresses can still provide speech.  The reason is not lost: the C
+function @code{spd_get_server_addresses} returns it (@pxref{Initializing
+and Terminating in C}), and the error message of a failed connection
+includes it.  An invalid
+@var{SPEECHD_ADDRESS}, in contrast, is an error, since there is then
+nothing else to try.
 
 The default communication address currently is:
 
@@ -1587,9 +1629,23 @@ descriptor. This function is the same as @code{spd_open} except that
 it gives more control of the communication method and autospawn
 functionality as described below.
 
-@code{address} designates the address to which this should connect to.
-Setting this to NULL lets libspeechd use the default address (as reported by
-@code{spd_get_default_address}).
+@code{address} designates the address to which this should connect to. Setting
+this to NULL lets libspeechd try the default addresses in order (as reported by
+@code{spd_get_server_addresses}) and connect to the first one that accepts: the
+address given by the @code{SPEECHD_ADDRESS} environment variable alone if it is
+set, else the comma-separated addresses given by the @code{SPEECHD_ADDRESSES}
+environment variable if it is set, else those of the default list chosen when
+building libspeechd (@code{configure --with-default-server-addresses},
+@code{unix_socket} by default), which @code{spd_get_default_server_addresses}
+returns.  Each address has the syntax of @code{SPEECHD_ADDRESS};
+@code{unix_socket} alone designates the per-user socket.  An invalid element of
+a list is skipped; if no address accepts, the error message gives the reason for
+each address skipped or tried.  Autospawn, if enabled, starts a server at the
+address of @code{SPEECHD_ADDRESS}, or else at the first element of the list in
+use (@code{SPEECHD_ADDRESSES} or the default list) that is exactly
+@code{unix_socket}, and nowhere if there is none.  When @code{address} is given,
+autospawn starts a server there.  @code{spd_get_default_address}, which reports
+only the first address, is deprecated.
 The @code{method} field of @code{address} can be either
 @code{SPD_METHOD_UNIX_SOCKET} or @code{SPD_METHOD_INET_SOCKET}.  In the Unix
 case, the @code{unix_socket_name} field must be set to the Unix path. In the
@@ -1609,6 +1665,38 @@ running.
 @code{error_result} has to be the address of a @code{char*} variable, which will
 be filled with an error message if some error occurs. That message must be freed
 with @code{free}.
+
+@end deffn
+
+@deffn {C API function} SPDConnectionAddress** spd_get_server_addresses(char ***invalid_addresses, char **error)
+@findex spd_get_server_addresses()
+
+Returns the addresses that @code{spd_open2} tries when its @code{address}
+parameter is NULL, in the same order, as a NULL-terminated array that must be
+freed with @code{SPDConnectionAddress__free_list}.  It does not connect to them.
+
+@code{invalid_addresses} has to be the address of a @code{char**} variable, which
+will be set to a NULL-terminated array of messages, one for each element of the
+list that was skipped because it is empty or invalid.  Each message gives the
+reason.  The array must be freed with @code{spd_free_invalid_addresses}.  Programs
+should show these messages to the user, since a skipped address may be the reason
+why no server is found.  @code{invalid_addresses} can be NULL, but the messages
+are then lost.
+
+If @code{SPEECHD_ADDRESS} is invalid, or if the list has no valid address, the
+function returns NULL and sets @code{*error} to an error message, which must be
+freed with @code{free}.
+
+@end deffn
+
+@deffn {C API function} {const char*} spd_get_default_server_addresses(void)
+@findex spd_get_default_server_addresses()
+
+Returns the default list of server addresses, chosen when building libspeechd
+(@code{configure --with-default-server-addresses}), as a comma-separated string.
+This is the list that @code{spd_open2} tries when neither @code{SPEECHD_ADDRESS}
+nor @code{SPEECHD_ADDRESSES} is set, and it is returned whether they are set or
+not. The string is static and must not be freed.
 
 @end deffn
 
@@ -2523,9 +2611,11 @@ client.speak("Hello World!")
 client.close()
 @end example
 
-The Python API respects the environment variables
-@var{SPEECHD_ADDRESS} it the communication address is not specified
-explicitly (see @code{SSIPClient} constructor arguments).
+When the communication address is not specified explicitly (see
+@code{SSIPClient} constructor arguments), the Python API tries the
+addresses of the environment variables @var{SPEECHD_ADDRESS} and
+@var{SPEECHD_ADDRESSES}, or of the default list, with the same rules as
+the C API (@pxref{Address specification}).
 
 Implementation of callbacks within the Python API tries to hide the
 low level details of SSIP callback handling and provide a convenient

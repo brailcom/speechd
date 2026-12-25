@@ -44,6 +44,7 @@ EXTRA_DIST = \
 	README.packagers \
 	README.style.md \
 	README.translators \
+	build-aux/check-server-addresses \
 	build.sh \
 	config.rpath \
 	po/Makevars.in \

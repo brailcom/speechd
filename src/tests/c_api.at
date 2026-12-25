@@ -22,6 +22,181 @@ AT_KEYWORDS([addresses])
 AT_CHECK([${abs_builddir}/addresses], [0])
 AT_CLEANUP
 
+# libspeechd and the Python client each have their own parser of server
+# addresses: they must accept the same ones, and refuse the others with
+# the same messages. The script by which configure checks the default
+# list has its own messages, but must accept and refuse the same
+# addresses, but for the few that only the script refuses.
+AT_SETUP([address rules])
+AT_KEYWORDS([addresses python client])
+max=$MAX_UNIX_SOCKET_PATH_LENGTH
+zeros=`printf "%0*d" $max 0`
+# A path of max bytes, and one with fewer characters but more bytes
+longest=/${zeros#0}
+accents=/`printf "%0*d" \`expr $max / 2 + 1\` 0 | sed "s/0/\`printf '\303\251'\`/g"`
+
+# Each rule is a line "ADDRESS|valid: PARSED", where PARSED is the
+# address with every parameter given, or "ADDRESS|MESSAGE"
+
+# valid ADDRESS [PARSED]; PARSED is by default the same as ADDRESS
+valid ()
+{
+  echo "$1|valid: ${2-$1}"
+}
+
+# invalid REASON LIST [ELEMENT]; the element refused is by default the
+# only one of the list
+invalid ()
+{
+  echo "$2|$1 in SPEECHD_ADDRESSES: '${3-$2}'"
+}
+too_long ()
+{
+  echo "unix_socket:$1|Unix socket path longer than $max bytes: '$1' (in SPEECHD_ADDRESSES: 'unix_socket:$1')"
+}
+
+# More digits than Python converts to an integer by default
+zeros_one=`printf "%05000d" 1`
+nines=`echo $zeros_one | sed 's/./9/g'`
+
+# The per-user socket is under this directory, which no client would use
+# without reading the variable
+XDG_RUNTIME_DIR=/nonexistent/address-rules
+export XDG_RUNTIME_DIR
+
+(
+valid "unix_socket" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
+valid "unix_socket:/run/test.sock"
+valid "unix_socket:/run/a:b.sock"
+valid "unix_socket:/run/a b.sock"
+valid "unix_socket:$longest"
+valid "inet_socket" "inet_socket:127.0.0.1:6560"
+valid "inet_socket:192.168.0.34" "inet_socket:192.168.0.34:6560"
+valid "inet_socket:192.168.0.34:1"
+valid "inet_socket:192.168.0.34:65535"
+valid "inet_socket:255.255.255.255:1"
+valid "inet_socket:0.0.0.0:1"
+valid "inet_socket:1.example.org:1"
+invalid "Unknown or unsupported communication method" " unix_socket"
+invalid "Unknown or unsupported communication method" "unix_socket "
+invalid "Unknown or unsupported communication method" "tcp"
+invalid "Unknown or unsupported communication method" "tcp:/run/test.sock"
+invalid "Unknown or unsupported communication method" "unix_sockets"
+invalid "Unknown or unsupported communication method" "Unix_socket"
+invalid "Empty Unix socket path" "unix_socket:"
+too_long "${longest}0"
+too_long "$accents"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:0"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:000"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:0006560"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:65536"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:$nines"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:$zeros_one"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:656O"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:6_560"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:+80"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:-1"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34: 80"
+invalid "Too many ':'" "inet_socket:192.168.0.34:6560:x"
+invalid "Empty host" "inet_socket:"
+invalid "Empty host" "inet_socket::6560"
+invalid "Empty host" "inet_socket::0"
+invalid "Malformed IPv4 address" "inet_socket:999.998.997.996"
+invalid "Malformed IPv4 address" "inet_socket:192.168.0.256:6560"
+invalid "Malformed IPv4 address" "inet_socket:192.168.34"
+invalid "Malformed IPv4 address" "inet_socket:192.168.0.34.1"
+invalid "Malformed IPv4 address" "inet_socket:192.168.0.034"
+invalid "Malformed IPv4 address" "inet_socket:192.168..34"
+invalid "Malformed IPv4 address" "inet_socket:34"
+) >rules
+
+(
+valid "unix_socket:/run/test.sock,unix_socket" \
+  "unix_socket:/run/test.sock,unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
+invalid "Empty element" "unix_socket,"
+invalid "Empty element" ",unix_socket"
+invalid "Empty element" "unix_socket,,inet_socket"
+invalid "Unknown or unsupported communication method" "unix_socket, inet_socket" " inet_socket"
+invalid "Unknown or unsupported communication method" "unix_socket,tcp" "tcp"
+) >lists
+
+# Refused by the script
+(
+valid "unix_socket:test.sock"
+valid "unix_socket:/run/test.sock "
+valid "inet_socket:localhost " "inet_socket:localhost :6560"
+) >strict
+
+cat rules lists strict >expout
+AT_CHECK([while IFS='|' read -r address rule; do
+  message=`"$abs_builddir/addresses" --parse "$address"`
+  echo "$address|$message"
+done <expout], [0], [expout])
+
+(sed 's/|valid: .*/|valid/; /|valid$/!s/|.*/|invalid/' rules lists; sed 's/|.*/|invalid/' strict) >expout
+AT_CHECK([while IFS='|' read -r address rule; do
+  if $SHELL "$abs_top_srcdir/build-aux/check-server-addresses" $max "$address" 2>/dev/null
+  then echo "$address|valid"
+  else echo "$address|invalid"
+  fi
+done <expout], [0], [expout])
+# An empty variable is the same as an unset one for clients, but an empty
+# list has no meaning for the script
+AT_CHECK([$SHELL "$abs_top_srcdir/build-aux/check-server-addresses" $max ""], [1], [], [ignore])
+
+AT_DATA([parse.py], [[import os
+import sys
+import speechd
+
+# Not connected, as __init__ is not run
+client = object.__new__(speechd.SSIPClient)
+
+
+def describe(args):
+    if args["communication_method"] == "unix_socket":
+        return "unix_socket:" + args["socket_path"]
+    return "inet_socket:%s:%d" % (args["host"], args["port"])
+
+
+def parse(addresses):
+    os.environ.pop("SPEECHD_ADDRESS", None)
+    os.environ["SPEECHD_ADDRESSES"] = addresses
+    invalid = []
+    try:
+        parsed = client._get_server_addresses(None, invalid)[0]
+    except speechd.SSIPCommunicationError:
+        # No valid address: invalid gives the reasons
+        assert invalid
+    if invalid:
+        return "; ".join(invalid)
+    return "valid: " + ",".join(describe(args) for args in parsed)
+
+
+for line in sys.stdin.buffer:
+    address = os.fsdecode(line).split("|")[0]
+    sys.stdout.buffer.write(os.fsencode("%s|%s\n" % (address, parse(address))))
+]])
+if test "x$TEST_PYTHON_ENABLED" = xyes; then
+  cat rules lists strict >expout
+  SPD_USE_PYTHON_CLIENT
+  AT_CHECK(["$PYTHON" parse.py <expout], [0], [expout])
+fi
+AT_CLEANUP
+
+AT_SETUP([deprecated])
+AT_KEYWORDS([deprecated])
+AT_SKIP_IF([test "x$CC_REPORTS_DEPRECATED" != xyes])
+AT_DATA([deprecated.c], [[#include "libspeechd.h"
+SPDConnectionAddress *f(char **error)
+{
+	return spd_get_default_address(error);
+}
+]])
+AT_CHECK([$CC -I"$abs_top_srcdir/src/api/c" -I"$abs_top_builddir/src/api/c" -I"$abs_top_srcdir/include" -Werror=deprecated-declarations -fsyntax-only deprecated.c], [1], [ignore], [stderr])
+AT_CHECK([grep -q spd_get_default_address stderr])
+AT_CLEANUP
+
 AT_SETUP([c_api])
 
 SPD_USE_BUILT_SERVER

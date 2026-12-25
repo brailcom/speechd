@@ -24,6 +24,8 @@ nodist_speechd_python_PYTHON = paths.py
 
 edit = sed  \
 	-e 's:@spd_socket_path[@]:$(spd_socket_path):g' \
+	-e 's|@SPD_DEFAULT_SERVER_ADDRESSES[@]|$(SPD_DEFAULT_SERVER_ADDRESSES)|g' \
+	-e 's:@MAX_UNIX_SOCKET_PATH_LENGTH[@]:$(MAX_UNIX_SOCKET_PATH_LENGTH):g' \
 	-e 's:@bindir[@]:$(bindir):g'
 
 all: paths.py
