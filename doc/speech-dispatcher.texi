@@ -912,6 +912,22 @@ only if they are followed by a space. This way for example
 raced around the fence, that was lately painted green, fell.''
 would be. (This is an interesting sentence, by the way.)
 
+@item GenericDelimitersNoSpace "@var{delimiters}"
+
+The text is also cut after these characters, whether or not a space
+follows. This is meant for languages which do not put spaces after
+punctuation marks. A series of such characters is kept together. The
+characters are given in UTF-8. The default is the ideographic full stop,
+used in Chinese and Japanese.
+
+Speech Dispatcher replaces full-width punctuation marks with the ASCII
+ones before it sends the text to the module, so use ``!'', ``?'' and
+``,'' to cut the text after the full-width ones too. Note that a comma
+here also cuts numbers such as ``1,000''.
+
+Flite, Ivona and Kali have the same option, with their own prefix and
+empty by default.
+
 Note: Due to
 @uref{https://gist.github.com/guest271314/8279ddaeeb44b9ef5f1855f6f1588d33,Bug #102 (Empty options yield to a warning)},
 to remove extended silence between sentences a workaround is to
@@ -3788,7 +3804,7 @@ to the protocol. Then it calls @code{module_close()}.
 @node Functions for use when talking to synthesizer, Multi-process output modules, Functions used by module_main.c, Module Utils Functions and Macros
 @subsubsection Functions for use when talking to synthesizer
 
-@deffn {Module Utils function} static int module_get_message_part ( const char* message, char* part, unsigned int *pos, size_t maxlen, const char* dividers)
+@deffn {Module Utils function} static int module_get_message_part ( const char* message, char* part, unsigned int *pos, size_t maxlen, const char* dividers, const char* dividers_nospace)
 @findex  module_get_message_part
 
 Gets a part of the @code{message} according to the specified @code{dividers}.
@@ -3813,6 +3829,10 @@ to @code{part}.
 @code{dividers} is a NULL-terminated uni-byte string containing
 the punctuation characters where the message should be divided
 into smaller parts (if they are followed by whitespace).
+
+@code{dividers_nospace} is a NULL-terminated UTF-8 string containing
+the punctuation characters where the message should be divided into
+smaller parts even if they are not followed by whitespace. It can be NULL.
 
 After returning, @code{pos} is the position
 where the function terminated in processing @code{message}.
@@ -3852,7 +3872,7 @@ in the middle of its run.
 
 @deffn {Module Utils function} size_t module_parent_wfork ( TModuleDoublePipe dpipe,
 const char* message, SPDMessageType msgtype, const size_t maxlen,
-const char* dividers, int *pause_requested)
+const char* dividers, const char* dividers_nospace, int *pause_requested)
 @findex module_parent_wfork
 
 It simply sends the data to the
@@ -3880,6 +3900,10 @@ over the pipe.
 
 @code{dividers} is a NULL-terminated string containing the punctuation characters
 at which this function should divide the message into smaller pieces.
+
+@code{dividers_nospace} is a NULL-terminated string containing the punctuation
+characters at which this function should divide the message even if no space
+follows.
 
 @code{pause_requested} is a pointer to an integer flag, which is either 0 if
 no pause request is pending, or 1 if the function should terminate

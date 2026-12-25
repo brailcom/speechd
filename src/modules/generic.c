@@ -82,6 +82,7 @@ MOD_OPTION_1_STR(GenericExecuteSynth)
 
     MOD_OPTION_1_INT(GenericMaxChunkLength)
     MOD_OPTION_1_STR(GenericDelimiters)
+    MOD_OPTION_1_STR(GenericDelimitersNoSpace)
     MOD_OPTION_1_STR(GenericPunctNone)
     MOD_OPTION_1_STR(GenericPunctSome)
     MOD_OPTION_1_STR(GenericPunctMost)
@@ -128,6 +129,7 @@ int module_load(void)
 
 	MOD_OPTION_1_INT_REG(GenericMaxChunkLength, 300);
 	MOD_OPTION_1_STR_REG(GenericDelimiters, ".");
+	MOD_OPTION_1_STR_REG(GenericDelimitersNoSpace, "。");
 	MOD_OPTION_1_STR_REG(GenericStripPunctChars, "");
 	MOD_OPTION_1_STR_REG(GenericRecodeFallback, "?");
 	MOD_OPTION_1_STR_REG(GenericDefaultCharset, "iso-8859-1");
@@ -176,6 +178,7 @@ int module_init(char **status_info)
 	}
 	DBG("GenericMaxChunkLength = %d\n", GenericMaxChunkLength);
 	DBG("GenericDelimiters = %s\n", GenericDelimiters);
+	DBG("GenericDelimitersNoSpace = %s\n", GenericDelimitersNoSpace);
 	DBG("GenericExecuteSynth = %s\n", GenericExecuteSynth);
 	DBG("GenericStopSynth = %s\n", GenericStopSynth);
 	DBG("GenericCmdDependency = %s\n", GenericCmdDependency);
@@ -586,6 +589,7 @@ void *_generic_speak(void *nothing)
 						generic_message_type,
 						GenericMaxChunkLength,
 						GenericDelimiters,
+						GenericDelimitersNoSpace,
 						&generic_pause_requested);
 
 			DBG("Waiting for child...");

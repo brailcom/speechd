@@ -81,3 +81,77 @@ PY
 ]], [0], [], [])
 
 AT_CLEANUP
+
+AT_SETUP([GenericDelimitersNoSpace splits without spaces])
+AT_KEYWORDS([generic delimiters])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+AT_SKIP_IF([test ! -x "$abs_top_builddir/src/modules/sd_generic"])
+
+AT_CHECK([[PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+"$PYTHON" - "$abs_top_builddir/src/modules/sd_generic" <<'PY'
+import os
+import subprocess
+import sys
+
+module = sys.argv[1]
+output = os.path.abspath("spoken")
+
+
+def spoken(text, options=""):
+    """Return the pieces of text which the module gives to the synthesizer."""
+    with open("generic-test.conf", "w", encoding="utf-8") as f:
+        f.write(options)
+        f.write('GenericExecuteSynth "echo \'$DATA\' >> %s"\n' % output)
+        f.write('GenericLanguage "en-US" "en" "utf-8"\n')
+        f.write('AddVoice "en-US" "MALE1" "v1"\n')
+        f.write('DefaultVoice "v1"\n')
+    open(output, "w").close()
+
+    p = subprocess.Popen([module, os.path.abspath("generic-test.conf")],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         encoding="utf-8", bufsize=1)
+
+    def expect(prefix):
+        for line in p.stdout:
+            if line.startswith(prefix):
+                return
+        raise SystemExit("module exited while waiting for %r" % prefix)
+
+    try:
+        p.stdin.write("INIT\n")
+        expect("299 ")
+        p.stdin.write("SET\nlanguage=en-US\n.\n")
+        expect("203 ")
+        p.stdin.write("SPEAK\n%s\n.\n" % text)
+        expect("702 END")
+    finally:
+        p.kill()
+        p.wait()
+    with open(output, encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
+def check(got, expected):
+    if got != expected:
+        raise SystemExit("got %r, expected %r" % (got, expected))
+
+
+comma = 'GenericDelimitersNoSpace ","\n'
+check(spoken("hello,this,is,a,test", comma),
+      ["hello,", "this,", "is,", "a,", "test"])
+check(spoken("well,,, a,b,", comma), ["well,,,", " a,", "b,"])
+# The ideographic full stop is a default delimiter
+check(spoken("你好。。你是谁?再见。"), ["你好。。", "你是谁?再见。"])
+check(spoken("你好。你是谁?!再见。", 'GenericDelimitersNoSpace "。!?"\n'),
+      ["你好。", "你是谁?!", "再见。"])
+# The default delimiters still need a space
+check(spoken("version 1.5,2 is out. Get it"),
+      ["version 1.5,2 is out.", " Get it"])
+# Pieces cut at the maximum length do not split a delimiter
+check(spoken("你好。再见", "GenericMaxChunkLength 8\n"), ["你好", "。", "再见"])
+PY
+]], [0], [], [])
+
+AT_CLEANUP
