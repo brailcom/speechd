@@ -22,6 +22,11 @@ AT_KEYWORDS([addresses])
 AT_CHECK([${abs_builddir}/addresses], [0])
 AT_CLEANUP
 
+AT_SETUP([disconnect])
+AT_KEYWORDS([disconnect])
+AT_CHECK([${abs_builddir}/disconnect], [0])
+AT_CLEANUP
+
 AT_SETUP([c_api])
 
 SPD_USE_BUILT_SERVER

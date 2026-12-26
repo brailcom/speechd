@@ -268,6 +268,22 @@ Arguments:<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;files&nbsp;will&nbsp;be&nbsp;created<br>
 &nbsp;&nbsp;scope&nbsp;--&nbsp;see&nbsp;the&nbsp;documentation&nbsp;of&nbsp;this&nbsp;class.</span></dd></dl>
 
+<dl><dt><a name="Client-set_disconnected_callback"><strong>set_disconnected_callback</strong></a>(self, callback)</dt><dd><span class="code">Register&nbsp;a&nbsp;function&nbsp;to&nbsp;call&nbsp;when&nbsp;the&nbsp;connection&nbsp;to&nbsp;the&nbsp;server&nbsp;is&nbsp;lost.<br>
+&nbsp;<br>
+Arguments:<br>
+&nbsp;&nbsp;callback&nbsp;--&nbsp;a&nbsp;callable&nbsp;<a href="builtins.html#object">object</a>&nbsp;without&nbsp;arguments,&nbsp;or&nbsp;'None'&nbsp;to&nbsp;remove<br>
+&nbsp;&nbsp;&nbsp;&nbsp;the&nbsp;current&nbsp;one.<br>
+&nbsp;<br>
+The&nbsp;function&nbsp;is&nbsp;called&nbsp;once,&nbsp;in&nbsp;a&nbsp;separate&nbsp;thread,&nbsp;for&nbsp;instance&nbsp;when<br>
+the&nbsp;server&nbsp;is&nbsp;stopped.&nbsp;&nbsp;No&nbsp;message&nbsp;callback&nbsp;is&nbsp;called&nbsp;after&nbsp;it:&nbsp;a<br>
+program&nbsp;that&nbsp;waits&nbsp;for&nbsp;the&nbsp;end&nbsp;of&nbsp;a&nbsp;message&nbsp;must&nbsp;stop&nbsp;waiting.&nbsp;&nbsp;The<br>
+callback&nbsp;must&nbsp;not&nbsp;call&nbsp;'<a href="#Client-close">close</a>()'.&nbsp;&nbsp;To&nbsp;connect&nbsp;again,&nbsp;it&nbsp;should&nbsp;tell<br>
+another&nbsp;thread&nbsp;of&nbsp;the&nbsp;program,&nbsp;which&nbsp;closes&nbsp;this&nbsp;client&nbsp;with&nbsp;'<a href="#Client-close">close</a>()'<br>
+and&nbsp;creates&nbsp;a&nbsp;new&nbsp;one.<br>
+&nbsp;<br>
+Raises&nbsp;'<a href="#SSIPCommunicationError">SSIPCommunicationError</a>'&nbsp;if&nbsp;the&nbsp;callback&nbsp;will&nbsp;never&nbsp;be&nbsp;called,<br>
+because&nbsp;the&nbsp;connection&nbsp;is&nbsp;already&nbsp;lost.</span></dd></dl>
+
 <dl><dt><a name="Client-set_language"><strong>set_language</strong></a>(self, language, scope='self')</dt><dd><span class="code">Switch&nbsp;to&nbsp;a&nbsp;particular&nbsp;language&nbsp;for&nbsp;further&nbsp;speech&nbsp;commands.<br>
 &nbsp;<br>
 Arguments:<br>
@@ -702,6 +718,22 @@ Arguments:<br>
 &nbsp;&nbsp;path&nbsp;--&nbsp;path&nbsp;(string)&nbsp;to&nbsp;the&nbsp;directory&nbsp;where&nbsp;debugging<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;files&nbsp;will&nbsp;be&nbsp;created<br>
 &nbsp;&nbsp;scope&nbsp;--&nbsp;see&nbsp;the&nbsp;documentation&nbsp;of&nbsp;this&nbsp;class.</span></dd></dl>
+
+<dl><dt><a name="SSIPClient-set_disconnected_callback"><strong>set_disconnected_callback</strong></a>(self, callback)</dt><dd><span class="code">Register&nbsp;a&nbsp;function&nbsp;to&nbsp;call&nbsp;when&nbsp;the&nbsp;connection&nbsp;to&nbsp;the&nbsp;server&nbsp;is&nbsp;lost.<br>
+&nbsp;<br>
+Arguments:<br>
+&nbsp;&nbsp;callback&nbsp;--&nbsp;a&nbsp;callable&nbsp;<a href="builtins.html#object">object</a>&nbsp;without&nbsp;arguments,&nbsp;or&nbsp;'None'&nbsp;to&nbsp;remove<br>
+&nbsp;&nbsp;&nbsp;&nbsp;the&nbsp;current&nbsp;one.<br>
+&nbsp;<br>
+The&nbsp;function&nbsp;is&nbsp;called&nbsp;once,&nbsp;in&nbsp;a&nbsp;separate&nbsp;thread,&nbsp;for&nbsp;instance&nbsp;when<br>
+the&nbsp;server&nbsp;is&nbsp;stopped.&nbsp;&nbsp;No&nbsp;message&nbsp;callback&nbsp;is&nbsp;called&nbsp;after&nbsp;it:&nbsp;a<br>
+program&nbsp;that&nbsp;waits&nbsp;for&nbsp;the&nbsp;end&nbsp;of&nbsp;a&nbsp;message&nbsp;must&nbsp;stop&nbsp;waiting.&nbsp;&nbsp;The<br>
+callback&nbsp;must&nbsp;not&nbsp;call&nbsp;'<a href="#SSIPClient-close">close</a>()'.&nbsp;&nbsp;To&nbsp;connect&nbsp;again,&nbsp;it&nbsp;should&nbsp;tell<br>
+another&nbsp;thread&nbsp;of&nbsp;the&nbsp;program,&nbsp;which&nbsp;closes&nbsp;this&nbsp;client&nbsp;with&nbsp;'<a href="#SSIPClient-close">close</a>()'<br>
+and&nbsp;creates&nbsp;a&nbsp;new&nbsp;one.<br>
+&nbsp;<br>
+Raises&nbsp;'<a href="#SSIPCommunicationError">SSIPCommunicationError</a>'&nbsp;if&nbsp;the&nbsp;callback&nbsp;will&nbsp;never&nbsp;be&nbsp;called,<br>
+because&nbsp;the&nbsp;connection&nbsp;is&nbsp;already&nbsp;lost.</span></dd></dl>
 
 <dl><dt><a name="SSIPClient-set_language"><strong>set_language</strong></a>(self, language, scope='self')</dt><dd><span class="code">Switch&nbsp;to&nbsp;a&nbsp;particular&nbsp;language&nbsp;for&nbsp;further&nbsp;speech&nbsp;commands.<br>
 &nbsp;<br>
@@ -1414,6 +1446,22 @@ Arguments:<br>
 &nbsp;&nbsp;path&nbsp;--&nbsp;path&nbsp;(string)&nbsp;to&nbsp;the&nbsp;directory&nbsp;where&nbsp;debugging<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;files&nbsp;will&nbsp;be&nbsp;created<br>
 &nbsp;&nbsp;scope&nbsp;--&nbsp;see&nbsp;the&nbsp;documentation&nbsp;of&nbsp;this&nbsp;class.</span></dd></dl>
+
+<dl><dt><a name="Speaker-set_disconnected_callback"><strong>set_disconnected_callback</strong></a>(self, callback)</dt><dd><span class="code">Register&nbsp;a&nbsp;function&nbsp;to&nbsp;call&nbsp;when&nbsp;the&nbsp;connection&nbsp;to&nbsp;the&nbsp;server&nbsp;is&nbsp;lost.<br>
+&nbsp;<br>
+Arguments:<br>
+&nbsp;&nbsp;callback&nbsp;--&nbsp;a&nbsp;callable&nbsp;<a href="builtins.html#object">object</a>&nbsp;without&nbsp;arguments,&nbsp;or&nbsp;'None'&nbsp;to&nbsp;remove<br>
+&nbsp;&nbsp;&nbsp;&nbsp;the&nbsp;current&nbsp;one.<br>
+&nbsp;<br>
+The&nbsp;function&nbsp;is&nbsp;called&nbsp;once,&nbsp;in&nbsp;a&nbsp;separate&nbsp;thread,&nbsp;for&nbsp;instance&nbsp;when<br>
+the&nbsp;server&nbsp;is&nbsp;stopped.&nbsp;&nbsp;No&nbsp;message&nbsp;callback&nbsp;is&nbsp;called&nbsp;after&nbsp;it:&nbsp;a<br>
+program&nbsp;that&nbsp;waits&nbsp;for&nbsp;the&nbsp;end&nbsp;of&nbsp;a&nbsp;message&nbsp;must&nbsp;stop&nbsp;waiting.&nbsp;&nbsp;The<br>
+callback&nbsp;must&nbsp;not&nbsp;call&nbsp;'<a href="#Speaker-close">close</a>()'.&nbsp;&nbsp;To&nbsp;connect&nbsp;again,&nbsp;it&nbsp;should&nbsp;tell<br>
+another&nbsp;thread&nbsp;of&nbsp;the&nbsp;program,&nbsp;which&nbsp;closes&nbsp;this&nbsp;client&nbsp;with&nbsp;'<a href="#Speaker-close">close</a>()'<br>
+and&nbsp;creates&nbsp;a&nbsp;new&nbsp;one.<br>
+&nbsp;<br>
+Raises&nbsp;'<a href="#SSIPCommunicationError">SSIPCommunicationError</a>'&nbsp;if&nbsp;the&nbsp;callback&nbsp;will&nbsp;never&nbsp;be&nbsp;called,<br>
+because&nbsp;the&nbsp;connection&nbsp;is&nbsp;already&nbsp;lost.</span></dd></dl>
 
 <dl><dt><a name="Speaker-set_language"><strong>set_language</strong></a>(self, language, scope='self')</dt><dd><span class="code">Switch&nbsp;to&nbsp;a&nbsp;particular&nbsp;language&nbsp;for&nbsp;further&nbsp;speech&nbsp;commands.<br>
 &nbsp;<br>

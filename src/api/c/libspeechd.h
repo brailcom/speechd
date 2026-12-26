@@ -100,6 +100,9 @@ typedef struct {
 
 } SPDConnection;
 
+/* The connection to the server is lost */
+typedef void (*SPDCallbackDisconnected) (SPDConnection * connection);
+
 /* -------------- Public functions --------------------------*/
 
 /* Opening and closing Speech Dispatcher connection */
@@ -112,6 +115,9 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 			 char **error_result);
 
 int spd_fd(SPDConnection * connection);
+
+int spd_set_disconnected_callback(SPDConnection * connection,
+				  SPDCallbackDisconnected callback);
 
 int spd_get_client_id(SPDConnection * connection);
 

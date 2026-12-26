@@ -88,6 +88,8 @@ struct SPDConnection_threaddata {
 	pthread_mutex_t mutex_reply_ready;
 	pthread_cond_t cond_reply_ack;
 	pthread_mutex_t mutex_reply_ack;
+	/* Protected by mutex_reply_ready */
+	SPDCallbackDisconnected callback_disconnected;
 };
 
 /*
@@ -713,6 +715,7 @@ SPDConnection *spd_open2(const char *client_name, const char *connection_name,
 		pthread_mutex_init(&connection->td->mutex_reply_ready, NULL);
 		pthread_cond_init(&connection->td->cond_reply_ack, NULL);
 		pthread_mutex_init(&connection->td->mutex_reply_ack, NULL);
+		connection->td->callback_disconnected = NULL;
 		ret =
 		    pthread_create(&connection->td->events_thread, NULL,
 				   spd_events_handler, connection);
@@ -749,6 +752,24 @@ int spd_fd(SPDConnection * connection)
 	return connection->socket;
 }
 
+int spd_set_disconnected_callback(SPDConnection * connection,
+				  SPDCallbackDisconnected callback)
+{
+	int ret = -1;
+
+	if (connection->mode != SPD_MODE_THREADED)
+		return -1;
+
+	pthread_mutex_lock(&connection->td->mutex_reply_ready);
+	if (connection->socket >= 0) {
+		connection->td->callback_disconnected = callback;
+		ret = 0;
+	}
+	pthread_mutex_unlock(&connection->td->mutex_reply_ready);
+
+	return ret;
+}
+
 #define RET(r) \
 	{ \
 		pthread_mutex_unlock(&connection->ssip_mutex); \
@@ -775,11 +796,11 @@ void spd_close(SPDConnection * connection)
 
 	if (connection->mode == SPD_MODE_THREADED) {
 		pthread_cancel(connection->td->events_thread);
+		pthread_join(connection->td->events_thread, NULL);
 		pthread_mutex_destroy(&connection->td->mutex_reply_ready);
 		pthread_mutex_destroy(&connection->td->mutex_reply_ack);
 		pthread_cond_destroy(&connection->td->cond_reply_ready);
 		pthread_cond_destroy(&connection->td->cond_reply_ack);
-		pthread_join(connection->td->events_thread, NULL);
 		connection->mode = SPD_MODE_SINGLE;
 		free(connection->td);
 	}
@@ -2028,6 +2049,7 @@ static void *spd_events_handler(void *conn)
 	char *reply;
 	int reply_code;
 	SPDConnection *connection = conn;
+	SPDCallbackDisconnected disconnected;
 
 	spd_pthread_setname("events handler");
 
@@ -2140,6 +2162,12 @@ static void *spd_events_handler(void *conn)
 			connection->stream = NULL;
 		}
 		pthread_cond_signal(&connection->td->cond_reply_ready);
+
+		pthread_mutex_lock(&connection->td->mutex_reply_ready);
+		disconnected = connection->td->callback_disconnected;
+		pthread_mutex_unlock(&connection->td->mutex_reply_ready);
+		if (disconnected)
+			disconnected(connection);
 		pthread_exit(0);
 	}
 	return 0;		/* to please gcc */

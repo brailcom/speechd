@@ -61,6 +61,7 @@ check_PROGRAMS = \
 	clibrary2 \
 	clibrary3 \
 	connection_recovery \
+	disconnect \
 	long_message \
 	run_test \
 	spd_cancel_long_message \
@@ -92,6 +93,9 @@ clibrary3_CPPFLAGS = $(AM_CPPFLAGS) -DTHOROUGH
 
 connection_recovery_SOURCES = connection-recovery.c
 connection_recovery_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
+
+disconnect_SOURCES = disconnect.c
+disconnect_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
 
 spd_cancel_long_message_SOURCES = spd_cancel_long_message.c
 spd_cancel_long_message_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
