@@ -2348,6 +2348,24 @@ members:
     SPDCallbackIM callback_im;
 @end example
 
+@deffn {C API function} int spd_set_disconnected_callback(SPDConnection* connection, SPDCallbackDisconnected callback);
+@findex spd_set_disconnected_callback
+
+Set the function to call if the connection to the server is lost, for instance because the
+server was stopped:
+
+@code{void (*SPDCallbackDisconnected)(SPDConnection *connection);}
+
+It is called once, and no other callback is called after it: a program that waits for the
+end of a message must stop waiting. It does not depend on the notifications that are on.
+The callback must not call @code{spd_close()}. To connect again, it should tell another
+thread of the program, which closes this connection with @code{spd_close()} and opens a new
+one.
+
+Returns 0 on success, or -1 if the callback will never be called, because the connection is
+already lost or was not opened in @code{SPD_MODE_THREADED} mode.
+@end deffn
+
 There are three settings commands which will turn notifications on and
 off for the current SSIP connection and cause the callbacks to be called
 when the event is registered by Speech Dispatcher.
