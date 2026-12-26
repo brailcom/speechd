@@ -1540,10 +1540,7 @@ int main(int argc, char *argv[])
 
 	/* First, as this thread uses the settings of the clients */
 	MSG(4, "Closing speak() thread...");
-	ret = pthread_cancel(speak_thread);
-	if (ret != 0)
-		FATAL("Speak thread failed to cancel!\n");
-
+	speaking_request_quit();
 	ret = pthread_join(speak_thread, NULL);
 	if (ret != 0)
 		FATAL("Speak thread failed to join!\n");

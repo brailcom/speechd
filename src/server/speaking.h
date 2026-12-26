@@ -66,6 +66,12 @@ int speaking_resume_all(void);
 #define SPEAKING_RELOAD_DEAD_MODULES	2
 void speaking_request_reload(int what);
 
+/* Ask the speak thread to end; to be followed by pthread_join().  The thread
+ * is not cancelled, as it could then hold a lock, even one of the C library.
+ * It ends by itself, between two iterations of its loop, so whatever it waits
+ * for must also end when this is called. */
+void speaking_request_quit(void);
+
 /* Internal speech flow control functions */
 
 /* If there is someone speaking on some output
