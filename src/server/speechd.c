@@ -1538,12 +1538,7 @@ int main(int argc, char *argv[])
 
 	MSG(1, "Terminating...");
 
-	MSG(2, "Closing open connections...");
-	/* We will browse through all the connections and close them. */
-	g_hash_table_foreach_remove(fd_settings, speechd_client_terminate,
-				    NULL);
-	g_hash_table_destroy(fd_settings);
-
+	/* First, as this thread uses the settings of the clients */
 	MSG(4, "Closing speak() thread...");
 	ret = pthread_cancel(speak_thread);
 	if (ret != 0)
@@ -1552,6 +1547,12 @@ int main(int argc, char *argv[])
 	ret = pthread_join(speak_thread, NULL);
 	if (ret != 0)
 		FATAL("Speak thread failed to join!\n");
+
+	MSG(2, "Closing open connections...");
+	/* We will browse through all the connections and close them. */
+	g_hash_table_foreach_remove(fd_settings, speechd_client_terminate,
+				    NULL);
+	g_hash_table_destroy(fd_settings);
 
 	MSG(4, "Closing play() thread...");
 	module_speak_queue_terminate();
