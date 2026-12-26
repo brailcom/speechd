@@ -74,7 +74,7 @@ int client_count = 0;
 struct SpeechdOptions SpeechdOptions;
 struct SpeechdStatus SpeechdStatus;
 
-pthread_t speak_thread;
+static pthread_t speak_thread;
 pthread_mutex_t logging_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t element_free_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t output_layer_mutex = PTHREAD_MUTEX_INITIALIZER;

@@ -422,11 +422,6 @@ static gboolean speaking_run_reload(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
-static void speaking_reload_unlock(void *data)
-{
-	pthread_mutex_unlock(&reload_mutex);
-}
-
 /* The speak thread hands the reload to the main loop, which serves the
  * clients and reads the module list for them, and waits until it is done, or
  * until the server quits */
@@ -444,10 +439,9 @@ static void speaking_reload(void)
 	g_idle_add(speaking_run_reload, GINT_TO_POINTER(what));
 
 	pthread_mutex_lock(&reload_mutex);
-	pthread_cleanup_push(speaking_reload_unlock, NULL);
 	while (reload_running && !quit_requested)
 		pthread_cond_wait(&reload_cond, &reload_mutex);
-	pthread_cleanup_pop(1);
+	pthread_mutex_unlock(&reload_mutex);
 }
 
 int reload_message(TSpeechDMessage * msg)

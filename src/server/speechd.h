@@ -167,8 +167,6 @@ extern struct SpeechdStatus {
 	int max_fd;
 } SpeechdStatus;
 
-/* speak() thread defined in speaking.c */
-extern pthread_t speak_thread;
 extern pthread_mutex_t logging_mutex;
 extern pthread_mutex_t element_free_mutex;
 extern pthread_mutex_t output_layer_mutex;
