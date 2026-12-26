@@ -197,6 +197,9 @@ class _SSIP_Connection(object):
         self._buffer = b""
         self._com_buffer = []
         self._callback = None
+        self._disconnected_callback = None
+        self._disconnected_lock = threading.Lock()
+        self._closing = False
         self._ssip_reply_semaphore = threading.Semaphore(0)
         self._is_alive = True
         self._communication_thread = \
@@ -207,6 +210,7 @@ class _SSIP_Connection(object):
     
     def close(self):
         """Close the server connection, destroy the communication thread."""
+        self._closing = True
         # Read-write shutdown here is necessary, otherwise the socket.recv()
         # function in the other thread won't return at last on some platforms.
         try:
@@ -236,8 +240,12 @@ class _SSIP_Connection(object):
             except IOError:
                 # If the socket has been closed, exit the thread
                 # Record we are dead before letting _recv_response see it
-                self._is_alive = False
+                with self._disconnected_lock:
+                    self._is_alive = False
+                    callback = self._disconnected_callback
                 self._ssip_reply_semaphore.release()
+                if callback is not None and not self._closing:
+                    callback()
                 return
             if code//100 != 7:
                 # This is not an index mark nor an event
@@ -389,6 +397,17 @@ class _SSIP_Connection(object):
 
         """
         self._callback = callback
+
+    def set_disconnected_callback(self, callback):
+        """Register a function to call when the connection is lost.
+
+        See 'SSIPClient.set_disconnected_callback()'.
+
+        """
+        with self._disconnected_lock:
+            if not self._is_alive:
+                raise SSIPCommunicationError("Connection lost")
+            self._disconnected_callback = callback
 
 class _CallbackHandler(object):
     """Internal object which handles callbacks."""
@@ -1094,6 +1113,26 @@ class SSIPClient(object):
 
         """
         self._conn.send_command('BLOCK', 'END')
+
+    def set_disconnected_callback(self, callback):
+        """Register a function to call when the connection to the server is lost.
+
+        Arguments:
+          callback -- a callable object without arguments, or 'None' to remove
+            the current one.
+
+        The function is called once, in a separate thread, for instance when
+        the server is stopped.  No message callback is called after it: a
+        program that waits for the end of a message must stop waiting.  The
+        callback must not call 'close()'.  To connect again, it should tell
+        another thread of the program, which closes this client with 'close()'
+        and creates a new one.
+
+        Raises 'SSIPCommunicationError' if the callback will never be called,
+        because the connection is already lost.
+
+        """
+        self._conn.set_disconnected_callback(callback)
 
     def close(self):
         """Close the connection to Speech Dispatcher."""

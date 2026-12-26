@@ -76,3 +76,87 @@ PY
 ]], [])
 
 AT_CLEANUP
+
+AT_SETUP([Python client disconnected callback])
+AT_KEYWORDS([python client disconnect])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+
+AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
+LC_ALL=C \
+PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+PYTHONPATH="$test_pythonpath" \
+"$PYTHON" - <<'PY'
+import socket
+import threading
+import speechd
+
+
+def serve(listener, message_queued, server_closes):
+    """Queue a message, then close the connection or let the client do it."""
+    conn, _ = listener.accept()
+    with conn, conn.makefile("rwb") as stream:
+        for line in stream:
+            command = line.strip().upper()
+            if command == b"SPEAK":
+                reply = b"230 OK RECEIVING DATA"
+            elif command == b".":
+                reply = b"225-1\r\n225 OK MESSAGE QUEUED"
+            elif command.startswith(b"HISTORY"):
+                reply = b"245-1\r\n245 OK CLIENT ID SENT"
+            elif command.startswith(b"SET"):
+                reply = b"200 OK"
+            else:
+                continue  # The text of the message
+            stream.write(reply + b"\r\n")
+            stream.flush()
+            if command == b"." and server_closes:
+                # Not before the client has read the reply
+                message_queued.wait(20)
+                break
+
+
+def check(server_closes):
+    calls = []
+    called = threading.Event()
+    message_queued = threading.Event()
+
+    def disconnected():
+        calls.append(None)
+        called.set()
+
+    with socket.socket(socket.AF_UNIX) as listener:
+        name = "server-%d.sock" % server_closes
+        listener.bind(name)
+        listener.listen(1)
+        server = threading.Thread(target=serve,
+                                  args=(listener, message_queued,
+                                        server_closes))
+        server.start()
+        client = speechd.SSIPClient("test", address="unix_socket:" + name,
+                                    autospawn=False)
+        client.set_disconnected_callback(disconnected)
+        client.speak("text")
+        message_queued.set()
+        if server_closes:
+            called.wait(20)
+            try:
+                client.set_disconnected_callback(disconnected)
+            except speechd.SSIPCommunicationError:
+                print("callback refused once disconnected")
+        client.close()
+        server.join()
+    print("closed by the", "server:" if server_closes else "client:",
+          len(calls), "call(s)")
+
+
+check(True)
+check(False)
+PY
+]], [0], [[callback refused once disconnected
+closed by the server: 1 call(s)
+closed by the client: 0 call(s)
+]], [])
+
+AT_CLEANUP
