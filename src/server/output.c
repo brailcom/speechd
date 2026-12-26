@@ -235,12 +235,9 @@ OutputModule *get_output_module(const TSpeechDMessage * message)
  * that merely processes them.
  */
 
-static int oldstate;
 void
 static output_lock(void)
 {
-	if (pthread_self() == speak_thread)
-		pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldstate);
 	pthread_mutex_lock(&output_layer_mutex);
 }
 
@@ -248,8 +245,6 @@ void
 static output_unlock(void)
 {
 	pthread_mutex_unlock(&output_layer_mutex);
-	if (pthread_self() == speak_thread)
-		pthread_setcancelstate(oldstate, NULL);
 }
 
 #define OL_RET(value) \
