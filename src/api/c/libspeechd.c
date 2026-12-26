@@ -775,11 +775,11 @@ void spd_close(SPDConnection * connection)
 
 	if (connection->mode == SPD_MODE_THREADED) {
 		pthread_cancel(connection->td->events_thread);
+		pthread_join(connection->td->events_thread, NULL);
 		pthread_mutex_destroy(&connection->td->mutex_reply_ready);
 		pthread_mutex_destroy(&connection->td->mutex_reply_ack);
 		pthread_cond_destroy(&connection->td->cond_reply_ready);
 		pthread_cond_destroy(&connection->td->cond_reply_ack);
-		pthread_join(connection->td->events_thread, NULL);
 		connection->mode = SPD_MODE_SINGLE;
 		free(connection->td);
 	}
