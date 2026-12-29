@@ -200,6 +200,9 @@ static char const *libao_get_playcmd(void)
 	int driver_id = ao_default_driver_id();
 	ao_info *driver_info = ao_driver_info(driver_id);
 
+	if (driver_info == NULL)
+		return NULL;
+
 	if (!strcmp(driver_info->short_name, "oss"))
 		return "play";
 	else if (!strcmp(driver_info->short_name, "alsa"))
