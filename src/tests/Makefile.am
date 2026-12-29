@@ -60,15 +60,21 @@ check_PROGRAMS = \
 	clibrary \
 	clibrary2 \
 	clibrary3 \
+	combining \
 	connection_recovery \
 	long_message \
 	run_test \
 	spd_cancel_long_message \
 	spd_set_notifications_all
 
+TESTS = combining
+combining_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/src/common \
+	-DLOCALE_DATA=\"$(abs_top_srcdir)/locale\"
+combining_LDADD = $(GLIB_LIBS)
+
 if pipewire_support
 check_PROGRAMS += pipewire-rate
-TESTS = pipewire-rate
+TESTS += pipewire-rate
 pipewire_rate_SOURCES = pipewire-rate.c
 pipewire_rate_CPPFLAGS = $(AM_CPPFLAGS) $(pipewire_CFLAGS)
 pipewire_rate_LDADD = $(pipewire_LIBS)

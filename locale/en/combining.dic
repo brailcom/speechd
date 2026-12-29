@@ -1,0 +1,5 @@
+# Character-mode math marks from Orca. %s is the spoken base character.
+symbols:
+̱	%s with underline
+̸	%s with slash
+⃒	%s with vertical line

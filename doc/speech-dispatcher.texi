@@ -713,6 +713,13 @@ subdirectories of it, and modifying them at will. They can also add
 @code{SymbolsPreprocFile} in the configuration file to add their own dictionary
 files along the series, before, after or among the existing dictionaries.
 
+With @code{SymbolsPreproc "char"}, @code{SymbolsPreprocFile "combining.dic"}
+describes combining math marks when spelling a single character. For example,
+the letter b followed by a combining macron below can be spoken as
+@w{b with underline}. The mark is recognized before Unicode normalization,
+then the other dictionaries supply the name of the base character.
+Ordinary text and characters without a matching description are unchanged.
+
 @node Audio Output Configuration, Client Specific Configuration, Symbols processing configuration, Configuration
 @subsection Audio Output Configuration
 

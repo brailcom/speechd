@@ -276,19 +276,11 @@ void *speak(void *data)
 
 		if (message->settings.type == SPD_MSGTYPE_TEXT ||
 		    message->settings.type == SPD_MSGTYPE_CHAR) {
-			gchar *normalized = g_utf8_normalize(message->buf, -1,
-					G_NORMALIZE_ALL_COMPOSE);
-			if (!normalized) {
+			if (!insert_symbols(message, punct_missing)) {
 				MSG(2, "Error: Not UTF-8 valid");
 				pthread_mutex_unlock(&element_free_mutex);
 				continue;
 			}
-			if (strcmp(message->buf, normalized)) {
-				MSG(5, "text: Normalized '%s' to '%s'", message->buf, normalized);
-			}
-			g_free(message->buf);
-			message->buf = normalized;
-			insert_symbols(message, punct_missing);
 		}
 
 		/* Insert index marks into textual messages */
