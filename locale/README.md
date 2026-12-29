@@ -32,3 +32,16 @@ Dictionaries with no remaining symbols are deleted. The script reports each
 deleted file: manually remove its entry from `nobase_localedata_DATA` in
 `Makefile.am`. The script does not modify `Makefile.am`.
 
+## Combining math marks
+
+With `SymbolsPreproc "char"` and `SymbolsPreprocFile "combining.dic"`, Speech
+Dispatcher checks for a combining mark before Unicode normalization can
+merge it with the preceding character.
+For example, the two code points U+0062 U+0331 can be read as “b with
+underline”. Ordinary text uses the usual normalization.
+
+To localize a description, add a `combining.dic` for your language and
+list it in `Makefile.am`. Copy the mark from `en/combining.dic` and
+separate it from its description with a tab. Place `%s` where the spoken
+name of the base character belongs. If a language has no matching entry,
+Speech Dispatcher keeps the usual reading.

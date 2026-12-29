@@ -27,8 +27,8 @@
 void symbols_preprocessing_add_file(const char *name);
 void symbols_preprocessing_clear_files(void);
 
-/* Converts symbols to words corresponding to a level into a message. */
-void insert_symbols(TSpeechDMessage *msg, int punct_missing);
+/* Normalize the message and expand symbols. Return FALSE for invalid UTF-8. */
+gboolean insert_symbols(TSpeechDMessage *msg, int punct_missing);
 
 /* Speech symbols punctuation levels */
 typedef enum {

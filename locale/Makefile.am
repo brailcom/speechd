@@ -54,6 +54,7 @@ nobase_localedata_DATA = \
 	doi/emojis.dic \
 	dsb/emojis.dic \
 	el/emojis.dic \
+	en/combining.dic \
 	en/emojis.dic \
 	en_AU/emojis.dic \
 	en_CA/emojis.dic \

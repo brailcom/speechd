@@ -149,6 +149,8 @@ typedef struct {
 typedef GHashTable LocaleMap;
 typedef gpointer (*LocaleMapCreateDataFunc) (const gchar *locale, const gchar *file);
 
+#define COMBINING_DICTIONARY "combining.dic"
+
 /* globals for caching */
 
 /* Map of SpeechSymbols, indexed by their locale and file */
@@ -158,6 +160,8 @@ static LocaleMap *G_processors = NULL;
 
 /* List of files to load */
 static GSList *symbols_files;
+/* Exact mark lookups by locale, if enabled by the configuration */
+static LocaleMap *combining_symbols;
 
 SymLvl str2SymLvl(const char *str)
 {
@@ -701,7 +705,8 @@ static int speech_symbols_load(SpeechSymbols *ss, const char *filename, gboolean
 static void speech_symbols_free(SpeechSymbols *ss)
 {
 	g_slist_free_full(ss->complex_symbols, (GDestroyNotify) g_strfreev);
-	g_hash_table_destroy(ss->symbols);
+	/* Cached combining lookups may still hold the symbol table. */
+	g_hash_table_unref(ss->symbols);
 	g_free(ss->source);
 	g_free(ss);
 }
@@ -764,6 +769,14 @@ static SpeechSymbols *get_locale_speech_symbols(const gchar *locale, const gchar
 void symbols_preprocessing_add_file(const char *name)
 {
 	MSG2(5, "symbols", "Will load symbol file %s", name);
+	/* Combining marks need the original character before normalization.
+	 * They are not substitution patterns for ordinary text. */
+	if (!strcmp(name, COMBINING_DICTIONARY)) {
+		if (!combining_symbols)
+			combining_symbols = locale_map_new(
+				(GDestroyNotify) g_hash_table_unref);
+		return;
+	}
 	symbols_files = g_slist_append(symbols_files, g_strdup(name));
 }
 
@@ -773,6 +786,7 @@ void symbols_preprocessing_clear_files(void)
 {
 	g_slist_free_full(symbols_files, g_free);
 	symbols_files = NULL;
+	g_clear_pointer(&combining_symbols, g_hash_table_unref);
 }
 
 /*------------------ Speech symbol compilation & processing -----------------*/
@@ -1499,9 +1513,47 @@ static gchar *process_speech_symbols(const gchar *locale, const gchar *text, Sym
 	return speech_symbols_processor_process_text(sspl, text, level, support_level, ssml_mode);
 }
 
-void insert_symbols(TSpeechDMessage *msg, int punct_missing)
+/* Cache the exact mark lookups, including languages without a dictionary.
+ * Never mix a translated base name with a modifier from another language. */
+static gpointer combining_symbols_new(const gchar *locale, const gchar *file)
 {
-	gchar *processed;
+	SpeechSymbols *ss;
+
+	ss = get_locale_speech_symbols(locale, COMBINING_DICTIONARY);
+	if (ss)
+		return g_hash_table_ref(ss->symbols);
+	return g_hash_table_new(g_str_hash, g_str_equal);
+}
+
+/* A single character can consist of a base and a combining math mark.
+ * Look up the mark before normalization can compose it with the base. */
+static const gchar *combining_description(const gchar *locale,
+					  const gchar *text)
+{
+	const gchar *mark;
+	GHashTable *symbols;
+	SpeechSymbol *sym;
+
+	if (!g_utf8_validate(text, -1, NULL) || g_utf8_strlen(text, -1) != 2)
+		return NULL;
+	mark = g_utf8_next_char(text);
+	if (g_unichar_ismark(g_utf8_get_char(text)) ||
+	    !g_unichar_ismark(g_utf8_get_char(mark)))
+		return NULL;
+
+	symbols = locale_map_fetch(combining_symbols, locale, NULL,
+				   combining_symbols_new);
+	sym = g_hash_table_lookup(symbols, mark);
+	if (!sym || !sym->replacement || !strstr(sym->replacement, "%s"))
+		return NULL;
+	return sym->replacement;
+}
+
+gboolean insert_symbols(TSpeechDMessage *msg, int punct_missing)
+{
+	gchar *normalized, *processed;
+	const gchar *description = NULL;
+	gssize length = -1;
 	SymLvl level = SYMLVL_NONE;
 	SymLvl support_level = msg->settings.symbols_preprocessing;
 	char *locale = strdup(msg->settings.msg_settings.voice.language), *dash;
@@ -1530,9 +1582,35 @@ void insert_symbols(TSpeechDMessage *msg, int punct_missing)
 			*c = toupper(*c);
 	}
 
+	if (combining_symbols && level == SYMLVL_CHAR &&
+	    support_level >= SYMLVL_CHAR) {
+		description = combining_description(locale, msg->buf);
+		if (description)
+			length = g_utf8_next_char(msg->buf) - msg->buf;
+	}
+
+	normalized = g_utf8_normalize(msg->buf, length, G_NORMALIZE_ALL_COMPOSE);
+	if (!normalized) {
+		free(locale);
+		return FALSE;
+	}
+	if (strcmp(msg->buf, normalized))
+		MSG(5, "text: Normalized '%s' to '%s'", msg->buf, normalized);
+	g_free(msg->buf);
+	msg->buf = normalized;
+
 	MSG2(5, "symbols", "processing at level %d, supporting level %d", level, support_level);
 	processed = process_speech_symbols(locale,
 		msg->buf, level, support_level, msg->settings.ssml_mode);
+	if (description) {
+		/* Translators choose the position of the spoken base. */
+		gchar **parts = g_strsplit(description, "%s", -1);
+		gchar *base = processed ? processed : msg->buf;
+		gchar *name = g_strjoinv(g_strstrip(base), parts);
+		g_strfreev(parts);
+		g_free(processed);
+		processed = name;
+	}
 	if (processed) {
 		MSG2(5, "symbols", "before: |%s|", msg->buf);
 		g_free(msg->buf);
@@ -1549,4 +1627,5 @@ void insert_symbols(TSpeechDMessage *msg, int punct_missing)
 	}
 
 	free(locale);
+	return TRUE;
 }
