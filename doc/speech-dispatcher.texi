@@ -1352,7 +1352,8 @@ inet_socket:host_ip:port
 
 The path of a Unix socket must not be empty, nor longer than the system
 allows (107 bytes on Linux); it may contain colons. The
-port of an Inet socket must be a decimal number between 1 and 65535.
+port of an Inet socket must be a decimal number between 1 and 65535,
+without leading zeros.
 An address breaking these rules, or an Inet address with more
 parameters than host and port, is refused.
 
@@ -1370,7 +1371,8 @@ address. Clients should respect the @var{SPEECHD_ADDRESS} environment
 variable @xref{Setting Communication Method}, unless the user
 overrides its value by settings in the client application
 itself. Clients should fallback to the default address, if neither the
-environment variable or their specific configuration is set.
+environment variable or their specific configuration is set.  An empty
+@var{SPEECHD_ADDRESS} is the same as an unset one.
 
 The default communication address currently is:
 

@@ -22,6 +22,126 @@ AT_KEYWORDS([addresses])
 AT_CHECK([${abs_builddir}/addresses], [0])
 AT_CLEANUP
 
+# libspeechd and the Python client each have their own parser of server
+# addresses: they must accept the same ones, and refuse the others with
+# the same messages.
+AT_SETUP([address rules])
+AT_KEYWORDS([addresses python client])
+max=$MAX_UNIX_SOCKET_PATH_LENGTH
+zeros=`printf "%0*d" $max 0`
+# A path of max bytes, and one with fewer characters but more bytes
+longest=/${zeros#0}
+accents=/`printf "%0*d" \`expr $max / 2 + 1\` 0 | sed "s/0/\`printf '\303\251'\`/g"`
+
+# Each rule is a line "ADDRESS|valid: PARSED", where PARSED is the
+# address with every parameter given, or "ADDRESS|MESSAGE". The address
+# "(unset)" stands for SPEECHD_ADDRESS not being set.
+
+# valid ADDRESS [PARSED]; PARSED is by default the same as ADDRESS
+valid ()
+{
+  echo "$1|valid: ${2-$1}"
+}
+
+# invalid REASON ADDRESS
+invalid ()
+{
+  echo "$2|$1 in SPEECHD_ADDRESS: '$2'"
+}
+too_long ()
+{
+  echo "unix_socket:$1|Unix socket path longer than $max bytes: '$1' (in SPEECHD_ADDRESS: 'unix_socket:$1')"
+}
+
+# More digits than Python converts to an integer by default
+zeros_one=`printf "%05000d" 1`
+nines=`echo $zeros_one | sed 's/./9/g'`
+
+# The per-user socket is under this directory, which no client would use
+# without reading the variable
+XDG_RUNTIME_DIR=/nonexistent/address-rules
+export XDG_RUNTIME_DIR
+
+(
+valid "(unset)" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
+valid "" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
+valid "unix_socket" "unix_socket:$XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock"
+valid "unix_socket:/run/test.sock"
+valid "unix_socket:/run/a:b.sock"
+valid "unix_socket:/run/a b.sock"
+valid "unix_socket:$longest"
+valid "inet_socket" "inet_socket:127.0.0.1:6560"
+valid "inet_socket:192.168.0.34" "inet_socket:192.168.0.34:6560"
+valid "inet_socket:192.168.0.34:1"
+valid "inet_socket:192.168.0.34:65535"
+valid "unix_socket:test.sock"
+valid "unix_socket:/run/test.sock "
+valid "inet_socket:localhost " "inet_socket:localhost :6560"
+invalid "Unknown or unsupported communication method" " unix_socket"
+invalid "Unknown or unsupported communication method" "unix_socket "
+invalid "Unknown or unsupported communication method" "tcp"
+invalid "Unknown or unsupported communication method" "tcp:/run/test.sock"
+invalid "Unknown or unsupported communication method" "unix_sockets"
+invalid "Unknown or unsupported communication method" "Unix_socket"
+invalid "Empty Unix socket path" "unix_socket:"
+too_long "${longest}0"
+too_long "$accents"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:0"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:000"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:0006560"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:65536"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:$nines"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:$zeros_one"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:656O"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:6_560"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:+80"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34:-1"
+invalid "Port not a number between 1 and 65535" "inet_socket:192.168.0.34: 80"
+invalid "Too many ':'" "inet_socket:192.168.0.34:6560:x"
+) >rules
+
+cat rules >expout
+AT_CHECK([while IFS='|' read -r address rule; do
+  message=`"$abs_builddir/addresses" --parse "$address"`
+  echo "$address|$message"
+done <expout], [0], [expout])
+
+AT_DATA([parse.py], [[import os
+import sys
+import speechd
+
+# Not connected, as __init__ is not run
+client = object.__new__(speechd.SSIPClient)
+
+
+def describe(args):
+    if args["communication_method"] == "unix_socket":
+        return "unix_socket:" + args["socket_path"]
+    return "inet_socket:%s:%d" % (args["host"], args["port"])
+
+
+def parse(address):
+    if address == "(unset)":
+        os.environ.pop("SPEECHD_ADDRESS", None)
+    else:
+        os.environ["SPEECHD_ADDRESS"] = address
+    try:
+        return "valid: " + describe(client._get_server_address(None))
+    except speechd.SSIPCommunicationError as e:
+        return e.description()
+
+
+for line in sys.stdin.buffer:
+    address = os.fsdecode(line).split("|")[0]
+    sys.stdout.buffer.write(os.fsencode("%s|%s\n" % (address, parse(address))))
+]])
+if test "x$TEST_PYTHON_ENABLED" = xyes; then
+  SPD_USE_PYTHON_CLIENT
+  AT_CHECK(["$PYTHON" parse.py <expout], [0], [expout])
+fi
+AT_CLEANUP
+
 AT_SETUP([c_api])
 
 SPD_USE_BUILT_SERVER
