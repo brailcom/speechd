@@ -19,6 +19,40 @@ AT_INIT
 AT_COPYRIGHT([Copyright (C) 2010 Brailcom, o.p.s.])
 AT_TESTED([$PYTHON])
 
+# SPD_USE_PYTHON
+# --------------
+# Skip the current test group if the Python tests are disabled, or else
+# set the environment of the Python programs that it runs.
+m4_define([SPD_USE_PYTHON],
+[AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+PYTHONDONTWRITEBYTECODE=1
+PYTHONNOUSERSITE=1
+export PYTHONDONTWRITEBYTECODE PYTHONNOUSERSITE
+])
+
+# SPD_USE_PYTHON_CLIENT
+# ---------------------
+# SPD_USE_PYTHON for a test group that imports the Python client, speechd,
+# from the build tree, or from TEST_PYTHONPATH, which "make testinstall"
+# sets to test the installed client.
+m4_define([SPD_USE_PYTHON_CLIENT],
+[SPD_USE_PYTHON
+PYTHONPATH=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
+export PYTHONPATH
+])
+
+# SPD_USE_PYTHON_MODULES
+# ----------------------
+# SPD_USE_PYTHON for a test group that imports speechd_python_modules, the
+# library of the output modules written in Python, from the source tree,
+# or from TEST_PYTHONPATH, which "make testinstall" sets to test the
+# installed library.
+m4_define([SPD_USE_PYTHON_MODULES],
+[SPD_USE_PYTHON
+PYTHONPATH=${TEST_PYTHONPATH-"$abs_top_srcdir/src/modules"}
+export PYTHONPATH
+])
+
 # SPD_USE_BUILT_SERVER
 # --------------------
 # Make the clients of the current test group autospawn the server of

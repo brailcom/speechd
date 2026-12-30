@@ -20,13 +20,9 @@ AT_BANNER([Python module])
 AT_SETUP([Python module imports])
 AT_KEYWORDS([python import])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_MODULES
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_srcdir/src/modules"}
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - "$test_pythonpath" <<'PY'
+AT_CHECK([["$PYTHON" - "$PYTHONPATH" <<'PY'
 import os
 import sys
 
@@ -56,13 +52,9 @@ AT_CLEANUP
 AT_SETUP([module_strip_ssml])
 AT_KEYWORDS([python module_utils ssml])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_MODULES
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_srcdir/src/modules"}
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - <<'PY'
+AT_CHECK([["$PYTHON" - <<'PY'
 from speechd_python_modules import module_utils
 
 strip_ssml = module_utils.module_strip_ssml
@@ -95,13 +87,9 @@ AT_CLEANUP
 AT_SETUP([Python module types])
 AT_KEYWORDS([python speechd_types])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_MODULES
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_srcdir/src/modules"}
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - <<'PY'
+AT_CHECK([["$PYTHON" - <<'PY'
 from speechd_python_modules import speechd_types
 
 if speechd_types.SPD_MSGTYPE_TEXT != 0:
