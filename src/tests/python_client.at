@@ -18,14 +18,10 @@ AT_BANNER([Python client])
 AT_SETUP([Python client connection error, Unix socket])
 AT_KEYWORDS([python client])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - <<'PY'
+# Python warns on stderr, with ResourceWarning, of a socket left open
+AT_CHECK([["$PYTHON" -W default::ResourceWarning - <<'PY'
 import speechd
 
 try:
@@ -46,14 +42,9 @@ AT_CLEANUP
 AT_SETUP([Python client connection error, inet socket])
 AT_KEYWORDS([python client])
 
-AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_PYTHON_CLIENT
 
-AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
-LC_ALL=C \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONNOUSERSITE=1 \
-PYTHONPATH="$test_pythonpath" \
-"$PYTHON" - <<'PY'
+AT_CHECK([["$PYTHON" - <<'PY'
 import socket
 import speechd
 
@@ -74,5 +65,240 @@ else:
 PY
 ]], [0], [[Can't open socket using method inet_socket at 127.0.0.1:PORT
 ]], [])
+
+AT_CLEANUP
+
+AT_SETUP([Python client host resolution])
+AT_KEYWORDS([python client])
+
+SPD_USE_PYTHON_CLIENT
+
+# A server that claims to start but does not, so that the client
+# connects again
+AT_DATA([spawn], [[#! /bin/sh
+echo spawned >>spawn.log
+]])
+chmod +x spawn
+
+AT_CHECK([[SPEECHD_CMD="$PWD/spawn" \
+"$PYTHON" - <<'PY'
+import socket
+import speechd
+
+resolved = []
+
+def resolve(address):
+    def gethostbyname(host):
+        resolved.append(host)
+        return address
+    return gethostbyname
+
+def getaddrinfo(*args, **kwargs):
+    raise SystemExit("host resolved with getaddrinfo")
+
+socket.getaddrinfo = getaddrinfo
+
+# A bound socket that does not listen refuses connections
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.bind(("", 0))
+port = sock.getsockname()[1]
+# 0.0.0.0 is not taken as local, and connecting to it fails at once
+for address in "127.0.0.1", "0.0.0.0":
+    socket.gethostbyname = resolve(address)
+    try:
+        speechd.SSIPClient("test", address="inet_socket:test.host:%d" % port,
+                           autospawn=True)
+    except speechd.SSIPCommunicationError as e:
+        print(e.description().replace(":%d" % port, ":PORT"))
+        print(e.additional_exception())
+    else:
+        raise SystemExit("connected to a socket that does not listen")
+print(resolved)
+PY
+]], [0], [[Can't open socket using method inet_socket at test.host:PORT
+None
+Can't open socket using method inet_socket at test.host:PORT
+Can't start server automatically (autospawn), requested address test.host resolves on 0.0.0.0 which seems to be a remote host. You must start the server manually or choose another connection address.
+['test.host', 'test.host']
+]], [])
+# Only for the local address
+AT_CHECK([cat spawn.log], [0], [spawned
+])
+
+AT_CLEANUP
+
+AT_SETUP([Python client connection error, unknown host])
+AT_KEYWORDS([python client])
+
+SPD_USE_PYTHON_CLIENT
+
+AT_CHECK([[SPEECHD_CMD=false \
+"$PYTHON" - <<'PY'
+import socket
+import speechd
+
+
+def gethostbyname(host):
+    raise socket.gaierror(socket.EAI_NONAME, "unknown")
+
+
+# Do not depend on the resolver of the system
+socket.gethostbyname = gethostbyname
+try:
+    speechd.SSIPClient("test", address="inet_socket:test.host")
+except speechd.SSIPCommunicationError as e:
+    print(e.description())
+    print(type(e.original_exception()).__name__)
+PY
+]], [0], [[Can't resolve host test.host
+gaierror
+]], [])
+
+AT_CLEANUP
+
+AT_SETUP([Python client address argument])
+AT_KEYWORDS([python client address])
+
+SPD_USE_PYTHON_CLIENT
+
+# The test "address rules" checks how addresses are parsed; here, only
+# that the argument goes before SPEECHD_ADDRESS unless it is empty, and
+# is named in errors
+AT_CHECK([[SPEECHD_ADDRESS=unix_socket:/nonexistent/variable.sock \
+"$PYTHON" - <<'PY'
+import speechd
+
+for address in "tcp", "":
+    try:
+        speechd.SSIPClient("test", address=address, autospawn=False)
+    except speechd.SSIPCommunicationError as e:
+        print(e.description())
+    else:
+        raise SystemExit("connected with address %r" % address)
+PY
+]], [0], [[Unknown or unsupported communication method in the address argument: 'tcp'
+Can't open socket using method unix_socket at /nonexistent/variable.sock
+]], [])
+
+AT_CLEANUP
+
+AT_SETUP([Python client address list])
+AT_KEYWORDS([python client address])
+
+SPD_USE_PYTHON_CLIENT
+
+# A spawn command that shows where it is asked to start a server
+AT_DATA([spawn],
+[[#! /bin/sh
+echo "$@" >&2
+exit 1
+]])
+chmod +x spawn
+
+AT_CHECK([[SPEECHD_CMD="$PWD/spawn" \
+XDG_RUNTIME_DIR=/nonexistent/run \
+"$PYTHON" - <<'PY'
+import os
+import speechd
+
+
+def connection_error(address, addresses, autospawn=False):
+    for name, value in (("SPEECHD_ADDRESS", address),
+                        ("SPEECHD_ADDRESSES", addresses)):
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+    try:
+        speechd.SSIPClient("test", autospawn=autospawn)
+    except speechd.SSIPCommunicationError as e:
+        if autospawn:
+            print(e.additional_exception())
+        else:
+            print(e)
+    else:
+        raise SystemExit("connected to a nonexistent socket")
+
+
+# The list is tried in order, invalid elements being skipped and reported
+connection_error(None, "unix_socket:/nonexistent/a.sock,, unix_socket,"
+                 "unix_socket:/nonexistent/b.sock")
+# SPEECHD_ADDRESS is tried alone
+connection_error("unix_socket:/nonexistent/first.sock",
+                 "unix_socket:/nonexistent/a.sock")
+# An invalid SPEECHD_ADDRESS is an error
+connection_error("tcp", "unix_socket:/nonexistent/a.sock")
+# An empty variable is the same as an unset one
+connection_error("", "unix_socket:/nonexistent/a.sock")
+default_addresses = speechd.paths.DEFAULT_SERVER_ADDRESSES
+speechd.paths.DEFAULT_SERVER_ADDRESSES = "unix_socket:/nonexistent/default.sock"
+connection_error("", "")
+connection_error(None, None)
+speechd.paths.DEFAULT_SERVER_ADDRESSES = default_addresses
+# A list with no valid element is an error
+connection_error(None, "unix_socket:,inet_socket:h:p,inet_socket:h:1:2,"
+                 "inet_socket:h:0")
+# Autospawn starts a server at the first element that is exactly
+# unix_socket, the per-user socket, and nowhere if there is none
+connection_error(None, "unix_socket:/nonexistent/a.sock,unix_socket",
+                 autospawn=True)
+connection_error(None, "unix_socket:/nonexistent/a.sock", autospawn=True)
+PY
+]], [0], [[Can't connect to any of the server addresses: Empty element in SPEECHD_ADDRESSES: 'unix_socket:/nonexistent/a.sock,, unix_socket,unix_socket:/nonexistent/b.sock'; Unknown or unsupported communication method in SPEECHD_ADDRESSES: ' unix_socket'; Can't open socket using method unix_socket at /nonexistent/a.sock Original error: [Errno 2] No such file or directory; Can't open socket using method unix_socket at /nonexistent/b.sock Original error: [Errno 2] No such file or directory
+Can't open socket using method unix_socket at /nonexistent/first.sock
+Original error: [Errno 2] No such file or directory
+Unknown or unsupported communication method in SPEECHD_ADDRESS: 'tcp'
+Can't open socket using method unix_socket at /nonexistent/a.sock
+Original error: [Errno 2] No such file or directory
+Can't open socket using method unix_socket at /nonexistent/default.sock
+Original error: [Errno 2] No such file or directory
+Can't open socket using method unix_socket at /nonexistent/default.sock
+Original error: [Errno 2] No such file or directory
+No valid server address in SPEECHD_ADDRESSES; Empty Unix socket path in SPEECHD_ADDRESSES: 'unix_socket:'; Port not a number between 1 and 65535 in SPEECHD_ADDRESSES: 'inet_socket:h:p'; Too many ':' in SPEECHD_ADDRESSES: 'inet_socket:h:1:2'; Port not a number between 1 and 65535 in SPEECHD_ADDRESSES: 'inet_socket:h:0'
+Server refused to autospawn, stating this reason: b'--spawn --communication-method unix_socket --socket-path /nonexistent/run/speech-dispatcher/speechd.sock --port 6560\n'
+Not attempted, SPEECHD_ADDRESSES has no element 'unix_socket' (the per-user socket) to start a server at
+]], [])
+
+AT_CLEANUP
+
+AT_SETUP([Python client default address list])
+AT_KEYWORDS([python client address])
+
+SPD_USE_PYTHON_CLIENT
+
+# The client gets the list given to configure by --with-default-server-addresses
+AT_CHECK([["$PYTHON" - "$DEFAULT_SERVER_ADDRESSES" <<'PY'
+import sys
+import speechd
+
+if speechd.paths.DEFAULT_SERVER_ADDRESSES != sys.argv[1]:
+    raise SystemExit("default addresses: %r, configured: %r"
+                     % (speechd.paths.DEFAULT_SERVER_ADDRESSES, sys.argv[1]))
+PY
+]], [0], [], [])
+
+AT_CLEANUP
+
+AT_SETUP([Python client default address])
+AT_KEYWORDS([python client address])
+
+SPD_USE_PYTHON_CLIENT
+
+SPD_USE_BUILT_SERVER
+
+# With no address set, the client reaches the server at the default
+# address, starting it if needed. The default list is replaced by the
+# per-user socket alone, under the XDG_RUNTIME_DIR that
+# SPD_USE_BUILT_SERVER sets: the configured list may name sockets of
+# other servers, such as a system-wide one.
+AT_CHECK([[unset SPEECHD_ADDRESS SPEECHD_ADDRESSES
+"$PYTHON" - <<'PY'
+import speechd
+
+speechd.paths.DEFAULT_SERVER_ADDRESSES = "unix_socket"
+client = speechd.SSIPClient("test")
+client.close()
+PY
+]], [0], [], [])
 
 AT_CLEANUP

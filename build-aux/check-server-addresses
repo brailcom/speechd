@@ -1,0 +1,147 @@
+#!/bin/sh
+#
+# check-server-addresses - Check a list of server addresses
+#
+# This is free software; you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2, or (at your option)
+# any later version.
+#
+# This software is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# Usage: check-server-addresses MAX_PATH_LENGTH LIST
+#
+# MAX_PATH_LENGTH is the maximum length in bytes of a Unix socket path
+# on the target system, and LIST the value of configure
+# --with-default-server-addresses. Exits with status 0 if LIST is valid,
+# or else with status 1 and the reason on stderr.
+#
+# configure cannot run the parser of libspeechd when cross-compiling, so
+# its rules (_parse_address in src/api/c/libspeechd.c) are written again
+# here, as they are in the Python client
+# (src/api/python/speechd/client.py). The test "address rules" of
+# src/tests/c_api.at compares the three.
+# This script is stricter in two respects:
+# - it refuses relative socket paths, which would depend on the current
+#   directory of each client;
+# - it refuses spaces around an address, even where libspeechd would
+#   take them as part of a path or host name.
+
+# Count bytes in ${#...}, not characters
+LC_ALL=C
+export LC_ALL
+
+max_port=65535
+
+fail ()
+{
+  echo "$1" >&2
+  exit 1
+}
+
+check_unix_path ()
+{
+  case $1 in
+  '') fail "Empty Unix socket path: '$address'" ;;
+  /*) ;;
+  *) fail "Unix socket path not absolute: '$address'" ;;
+  esac
+  if test ${#1} -gt "$max_path_length"; then
+    fail "Unix socket path longer than $max_path_length bytes: '$address'"
+  fi
+}
+
+check_host ()
+{
+  case $1 in
+  '') fail "Empty host: '$address'" ;;
+  *[!0-9.]*) return ;;
+  esac
+  # Only digits and dots: an IPv4 address, four numbers up to 255
+  error="Malformed IPv4 address: '$address'"
+  count=0
+  numbers=$1.
+  while test -n "$numbers"; do
+    number=${numbers%%.*}
+    numbers=${numbers#*.}
+    count=$((count + 1))
+    case $number in
+    '' | 0?* | ????*) fail "$error" ;;
+    esac
+    test "$number" -le 255 || fail "$error"
+  done
+  test $count -eq 4 || fail "$error"
+}
+
+check_port ()
+{
+  error="Port not a number between 1 and $max_port: '$address'"
+  case $1 in
+  '' | 0* | *[!0-9]*) fail "$error" ;;
+  esac
+  # The length first, as test may not support a number that is too large
+  if test ${#1} -gt ${#max_port} || test "$1" -gt "$max_port"; then
+    fail "$error"
+  fi
+}
+
+# The two functions below are given what follows the method in the
+# address: nothing, or a colon and the parameters
+
+check_unix_socket ()
+{
+  case $1 in
+  '') ;;
+  *) check_unix_path "${1#:}" ;;
+  esac
+}
+
+check_inet_socket ()
+{
+  case $1 in
+  '') ;;
+  :*:*:*) fail "Too many ':': '$address'" ;;
+  :*:*)
+    host=${1#:}
+    check_host "${host%:*}"
+    check_port "${1##*:}"
+    ;;
+  :*) check_host "${1#:}" ;;
+  esac
+}
+
+check_address ()
+{
+  case $address in
+  '') fail "Empty element in '$list'" ;;
+  [[:space:]]* | *[[:space:]]) fail "Space around an address: '$address'" ;;
+  esac
+  method=${address%%:*}
+  parameters=${address#"$method"}
+  case $method in
+  unix_socket) check_unix_socket "$parameters" ;;
+  inet_socket) check_inet_socket "$parameters" ;;
+  *) fail "Unknown communication method: '$address'" ;;
+  esac
+}
+
+if test $# -ne 2; then
+  echo "Usage: $0 MAX_PATH_LENGTH LIST" >&2
+  exit 2
+fi
+max_path_length=$1
+list=$2
+
+# Not split with IFS, which ignores an empty element at the end
+rest=$list,
+while test -n "$rest"; do
+  address=${rest%%,*}
+  rest=${rest#*,}
+  check_address
+done
