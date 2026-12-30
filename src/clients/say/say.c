@@ -52,8 +52,18 @@
 
 sem_t *semaphore;
 
+/* Whether the message sent has ended or is cancelled */
+static int message_ended = 0;
+
 /* Callback for Speech Dispatcher notifications */
 void end_of_speech(size_t msg_id, size_t client_id, SPDNotificationType type)
+{
+	message_ended = 1;
+	sem_post(semaphore);
+}
+
+/* Callback for the loss of the connection */
+static void disconnected(SPDConnection *conn)
 {
 	sem_post(semaphore);
 }
@@ -62,6 +72,16 @@ void index_mark(size_t msg_id, size_t client_id, SPDNotificationType type, char 
 {
 	if (type == SPD_EVENT_INDEX_MARK)
 		fprintf(stderr, "reached mark '%s'\n", index_mark);
+}
+
+/* Wait until the message sent has ended or is cancelled */
+static void wait_for_end(void)
+{
+	sem_wait(semaphore);
+	if (!message_ended) {
+		fprintf(stderr, "Connection to Speech Dispatcher lost\n");
+		exit(1);
+	}
 }
 
 int main(int argc, char **argv)
@@ -299,6 +319,7 @@ int main(int argc, char **argv)
 		conn->callback_end = end_of_speech;
 		conn->callback_cancel = end_of_speech;
 		conn->callback_im = index_mark;
+		spd_set_disconnected_callback(conn, disconnected);
 		spd_set_notification_on(conn, SPD_END);
 		spd_set_notification_on(conn, SPD_CANCEL);
 		spd_set_notification_on(conn, SPD_INDEX_MARKS);
@@ -318,7 +339,7 @@ int main(int argc, char **argv)
 
 			/* Wait till the callback is called */
 			if (wait_till_end)
-				sem_wait(semaphore);
+				wait_for_end();
 		}
 	}
 	else if (key) {
@@ -335,7 +356,7 @@ int main(int argc, char **argv)
 
 			/* Wait till the callback is called */
 			if (wait_till_end)
-				sem_wait(semaphore);
+				wait_for_end();
 		}
 	}
 	else if (pipe_mode == 1) {
@@ -348,8 +369,9 @@ int main(int argc, char **argv)
 				line[strlen(line) - 1] = 0;
 				spd_execute_command(conn, line + 3);
 			} else {
-				spd_say(conn, spd_priority, line);
-				if (wait_till_end)
+				err = spd_say(conn, spd_priority, line);
+				/* Go on in case of error, to copy all the input */
+				if (wait_till_end && err != -1)
 					sem_wait(semaphore);
 			}
 		}
@@ -369,7 +391,7 @@ int main(int argc, char **argv)
 
 			/* Wait till the callback is called */
 			if (wait_till_end)
-				sem_wait(semaphore);
+				wait_for_end();
 		}
 	}
 
