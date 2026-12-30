@@ -76,3 +76,45 @@ PY
 ]], [])
 
 AT_CLEANUP
+
+AT_SETUP([Voice enumeration during speech does not block END])
+AT_KEYWORDS([python client voices])
+
+AT_SKIP_IF([test "x$TEST_PYTHON_ENABLED" != xyes])
+SPD_USE_BUILT_SERVER
+
+AT_CHECK([[test_pythonpath=${TEST_PYTHONPATH-"$abs_top_builddir/src/api/python"}
+PYTHONDONTWRITEBYTECODE=1 \
+PYTHONNOUSERSITE=1 \
+PYTHONPATH="$test_pythonpath" \
+"$PYTHON" - <<'PY'
+import threading
+
+import speechd
+
+done = threading.Event()
+
+
+def callback(event, **kwargs):
+    if event == speechd.CallbackType.END:
+        done.set()
+
+
+client = speechd.SSIPClient("test")
+try:
+    # Repeat to exercise different orderings of the reply and event readers.
+    for _ in range(10):
+        done.clear()
+        client.speak("test", callback=callback)
+        for _ in range(2):
+            if not client.list_synthesis_voices():
+                raise SystemExit("Empty voice list from the silent module")
+        # Another command could pick up a pending END and mask a missed wake-up.
+        if not done.wait(5):
+            raise SystemExit("No END after voice enumeration")
+finally:
+    client.close()
+PY
+]], [0], [], [])
+
+AT_CLEANUP
