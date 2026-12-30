@@ -335,6 +335,7 @@ GString *output_read_reply(OutputModule * output)
 			pthread_mutex_lock(&output->read_mutex);
 			output->reading_message = FALSE;
 			pthread_cond_signal(&output->reply_cond);
+			pthread_cond_signal(&output->event_cond);
 			if (!message)
 				/* Module broke */
 				break;
