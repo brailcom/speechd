@@ -153,7 +153,8 @@ typedef struct {
 
 int module_get_message_part(const char *message, char *part,
 			    unsigned int *pos, size_t maxlen,
-			    const char *dividers);
+			    const char *dividers,
+			    const char *dividers_nospace);
 
 void set_speaking_thread_parameters(void);
 
@@ -195,7 +196,8 @@ void do_quit(void);
 
 size_t module_parent_wfork(TModuleDoublePipe dpipe, const char *message,
 			   SPDMessageType msgtype, const size_t maxlen,
-			   const char *dividers, int *pause_requested);
+			   const char *dividers, const char *dividers_nospace,
+			   int *pause_requested);
 
 int module_parent_wait_continue(TModuleDoublePipe dpipe);
 

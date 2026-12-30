@@ -92,6 +92,7 @@ static int flite_stop = 0;
 
 MOD_OPTION_1_INT(FliteMaxChunkLength);
 MOD_OPTION_1_STR(FliteDelimiters);
+MOD_OPTION_1_STR(FliteDelimitersNoSpace);
 
 /* Public functions */
 
@@ -103,6 +104,7 @@ int module_load(void)
 
 	MOD_OPTION_1_INT_REG(FliteMaxChunkLength, 300);
 	MOD_OPTION_1_STR_REG(FliteDelimiters, ".");
+	MOD_OPTION_1_STR_REG(FliteDelimitersNoSpace, "");
 
 	return 0;
 }
@@ -180,6 +182,7 @@ int module_init(char **status_info)
 
 	DBG("FliteMaxChunkLength = %d\n", FliteMaxChunkLength);
 	DBG("FliteDelimiters = %s\n", FliteDelimiters);
+	DBG("FliteDelimitersNoSpace = %s\n", FliteDelimitersNoSpace);
 
 	flite_speaking = 0;
 
@@ -242,7 +245,8 @@ void module_speak_sync(const gchar * data, size_t len, SPDMessageType msgtype)
 		bytes =
 		    module_get_message_part(flite_message, buf, &pos,
 					    FliteMaxChunkLength,
-					    FliteDelimiters);
+					    FliteDelimiters,
+					    FliteDelimitersNoSpace);
 
 		if (bytes < 0) {
 			DBG("End of message");

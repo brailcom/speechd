@@ -371,7 +371,7 @@ void *_cicero_speak(void *nothing)
 			bytes =
 			    module_get_message_part(cicero_message, buf, &pos,
 						    CiceroMaxChunkLength,
-						    ".;?!");
+						    ".;?!", NULL);
 			DBG("Returned %d bytes from get_part\n", bytes);
 			if (bytes < 0) {
 				DBG("ERROR: Can't get message part, terminating");

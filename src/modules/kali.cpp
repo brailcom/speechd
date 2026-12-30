@@ -57,6 +57,7 @@ static int kali_stop = 0;
 
 MOD_OPTION_1_INT(KaliMaxChunkLength);
 MOD_OPTION_1_STR(KaliDelimiters);
+MOD_OPTION_1_STR(KaliDelimitersNoSpace);
 MOD_OPTION_1_INT(KaliNormalRate);
 MOD_OPTION_1_INT(KaliNormalVolume);
 MOD_OPTION_1_INT(KaliNormalPitch);
@@ -74,6 +75,7 @@ int module_load(void)
 
 	MOD_OPTION_1_INT_REG(KaliMaxChunkLength, 4999);
 	MOD_OPTION_1_STR_REG(KaliDelimiters, ".");
+	MOD_OPTION_1_STR_REG(KaliDelimitersNoSpace, "");
 	MOD_OPTION_1_INT_REG(KaliNormalRate, 70);
 	MOD_OPTION_1_INT_REG(KaliNormalVolume, 10);
 	MOD_OPTION_1_INT_REG(KaliNormalPitch, 6);
@@ -110,6 +112,7 @@ int module_init(char **status_info)
 
 	DBG("KaliMaxChunkLength = %d\n", KaliMaxChunkLength);
 	DBG("KaliDelimiters = %s\n", KaliDelimiters);
+	DBG("KaliDelimitersNoSpace = %s\n", KaliDelimitersNoSpace);
 	DBG("KaliExpandAbbreviations = %d\n", KaliExpandAbbreviations);
 	DBG("KaliMulticasesWords = %d\n", KaliMulticasesWords);
 
@@ -177,7 +180,8 @@ void module_speak_sync(const char * data, size_t len, SPDMessageType msgtype)
 		bytes =
 		    module_get_message_part(kali_message, buf, &pos,
 					    KaliMaxChunkLength,
-					    KaliDelimiters);
+					    KaliDelimiters,
+					    KaliDelimitersNoSpace);
 
 		if (bytes < 0) {
 			DBG("End of message");

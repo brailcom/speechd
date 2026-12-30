@@ -257,13 +257,30 @@ int module_loop(void)
 	return ret;
 }
 
+/* Return the length in bytes of the divider which str starts with, 0 if none.
+ * dividers is an UTF-8 string, each of its characters is a divider. */
+static size_t starts_with_divider(const char *str, const char *dividers)
+{
+	size_t left, n;
+
+	for (left = strlen(dividers); left > 0; left -= n, dividers += n) {
+		n = MIN(left, (size_t) g_utf8_skip[(unsigned char)*dividers]);
+		if (!strncmp(str, dividers, n))
+			return n;
+	}
+	return 0;
+}
+
 int
 module_get_message_part(const char *message, char *part, unsigned int *pos,
-			size_t maxlen, const char *dividers)
+			size_t maxlen, const char *dividers,
+			const char *dividers_nospace)
 {
 	int i, n;
 	int num_dividers;
 	int len;
+	size_t div_len;
+	int div_end = -1;	/* Index in part of the last byte of a divider */
 
 	assert(part != NULL);
 	assert(message != NULL);
@@ -272,6 +289,9 @@ module_get_message_part(const char *message, char *part, unsigned int *pos,
 
 	if (message[*pos] == 0)
 		return -1;
+
+	if (dividers_nospace == NULL)
+		dividers_nospace = "";
 
 	if (dividers != NULL) {
 		num_dividers = strlen(dividers);
@@ -296,6 +316,17 @@ module_get_message_part(const char *message, char *part, unsigned int *pos,
 			return i;
 		}
 		// DBG("pos: %d", *pos);
+
+		div_len = starts_with_divider(&message[*pos], dividers_nospace);
+		if (div_len > 0)
+			div_end = i + div_len - 1;
+		// Keep consecutive dividers together
+		if (i == div_end
+		    && !starts_with_divider(&message[*pos + 1], dividers_nospace)) {
+			part[i + 1] = 0;
+			(*pos)++;
+			return i + 1;
+		}
 
 		if ((len - 1 - i) > 2) {
 			if ((message[*pos + 1] == ' ')
@@ -472,7 +503,8 @@ char *module_multicases_string(char *message)
 size_t
 module_parent_wfork(TModuleDoublePipe dpipe, const char *message,
 		    SPDMessageType msgtype, const size_t maxlen,
-		    const char *dividers, int *pause_requested)
+		    const char *dividers, const char *dividers_nospace,
+		    int *pause_requested)
 {
 	unsigned int pos = 0;
 	char msg[16];
@@ -500,7 +532,7 @@ module_parent_wfork(TModuleDoublePipe dpipe, const char *message,
 
 		bytes =
 		    module_get_message_part(message, buf, &pos, maxlen,
-					    dividers);
+					    dividers, dividers_nospace);
 
 		DBG("Returned %d bytes from get_part\n", bytes);
 
