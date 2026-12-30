@@ -74,7 +74,7 @@ int client_count = 0;
 struct SpeechdOptions SpeechdOptions;
 struct SpeechdStatus SpeechdStatus;
 
-pthread_t speak_thread;
+static pthread_t speak_thread;
 pthread_mutex_t logging_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t element_free_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t output_layer_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -1538,20 +1538,18 @@ int main(int argc, char *argv[])
 
 	MSG(1, "Terminating...");
 
+	/* First, as this thread uses the settings of the clients */
+	MSG(4, "Closing speak() thread...");
+	speaking_request_quit();
+	ret = pthread_join(speak_thread, NULL);
+	if (ret != 0)
+		FATAL("Speak thread failed to join!\n");
+
 	MSG(2, "Closing open connections...");
 	/* We will browse through all the connections and close them. */
 	g_hash_table_foreach_remove(fd_settings, speechd_client_terminate,
 				    NULL);
 	g_hash_table_destroy(fd_settings);
-
-	MSG(4, "Closing speak() thread...");
-	ret = pthread_cancel(speak_thread);
-	if (ret != 0)
-		FATAL("Speak thread failed to cancel!\n");
-
-	ret = pthread_join(speak_thread, NULL);
-	if (ret != 0)
-		FATAL("Speak thread failed to join!\n");
 
 	MSG(4, "Closing play() thread...");
 	module_speak_queue_terminate();

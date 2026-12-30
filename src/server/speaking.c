@@ -64,7 +64,20 @@ static pthread_cond_t reload_cond = PTHREAD_COND_INITIALIZER;
 static int reload_requested;
 static int reload_running;
 
+/* Whether the speak thread was asked to end, protected by reload_mutex */
+static int quit_requested;
+
 static void speaking_reload(void);
+
+static int must_quit(void)
+{
+	int requested;
+
+	pthread_mutex_lock(&reload_mutex);
+	requested = quit_requested;
+	pthread_mutex_unlock(&reload_mutex);
+	return requested;
+}
 
 /*
   Speak() is responsible for getting right text from right
@@ -80,9 +93,6 @@ void *speak(void *data)
 	OutputModule *output;
 
 	spd_pthread_setname("speak");
-
-	/* Make interruptible */
-	set_speaking_thread_parameters();
 
 	/* main_pfd */
 	poll_fds[0].fd = speaking_pipe[0];
@@ -113,6 +123,12 @@ void *speak(void *data)
 					    ("read from polled fd: could not read 1 byte");
 			}
 		}
+
+		/* The only place where this thread ends: it holds no lock
+		 * here */
+		if (must_quit())
+			return NULL;
+
 		if (poll_count > 1) {
 			if ((revents = poll_fds[1].revents)) {
 				if (revents & POLLHUP) {
@@ -384,6 +400,16 @@ void speaking_request_reload(int what)
 	speaking_semaphore_post();
 }
 
+void speaking_request_quit(void)
+{
+	pthread_mutex_lock(&reload_mutex);
+	quit_requested = 1;
+	/* It may be waiting for a reload that the main loop will not run */
+	pthread_cond_signal(&reload_cond);
+	pthread_mutex_unlock(&reload_mutex);
+	speaking_semaphore_post();
+}
+
 /* Run by the main loop */
 static gboolean speaking_run_reload(gpointer data)
 {
@@ -396,13 +422,9 @@ static gboolean speaking_run_reload(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
-static void speaking_reload_unlock(void *data)
-{
-	pthread_mutex_unlock(&reload_mutex);
-}
-
 /* The speak thread hands the reload to the main loop, which serves the
- * clients and reads the module list for them, and waits until it is done */
+ * clients and reads the module list for them, and waits until it is done, or
+ * until the server quits */
 static void speaking_reload(void)
 {
 	int what;
@@ -417,10 +439,9 @@ static void speaking_reload(void)
 	g_idle_add(speaking_run_reload, GINT_TO_POINTER(what));
 
 	pthread_mutex_lock(&reload_mutex);
-	pthread_cleanup_push(speaking_reload_unlock, NULL);
-	while (reload_running)
+	while (reload_running && !quit_requested)
 		pthread_cond_wait(&reload_cond, &reload_mutex);
-	pthread_cleanup_pop(1);
+	pthread_mutex_unlock(&reload_mutex);
 }
 
 int reload_message(TSpeechDMessage * msg)
