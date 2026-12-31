@@ -159,6 +159,9 @@ void module_report_icon(const char *icon);
  *
  * typically be called periodically by the module, to let the server
  * tell if it should stop.
+ *
+ * When QUIT is received from within module_speak_sync, module_stop is called at
+ * once, but module_close only after module_speak_sync has returned.
  */
 int module_process(int fd, int block);
 
