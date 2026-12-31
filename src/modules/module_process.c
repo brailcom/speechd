@@ -40,6 +40,13 @@ pthread_mutex_t module_stdout_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static int module_should_stop;
 
+/* Whether module_speak_sync() is running: the commands that module_process()
+ * then reads are processed from inside the synthesis. */
+static int speaking_sync;
+
+/* Whether QUIT was received during module_speak_sync() */
+static int quit_requested;
+
 /* This sends some text to the server, taking the mutex to avoid intermixing
  * between multi-line answers and asynchronous sends.  */
 void module_send(const char *format, ...)
@@ -261,7 +268,9 @@ static void cmd_speak(int fd, SPDMessageType msgtype)
 #pragma weak module_speak_sync
 #pragma weak module_speak
 	if (module_speak_sync) {
+		speaking_sync = 1;
 		module_speak_sync(text, text_len, msgtype);
+		speaking_sync = 0;
 	} else {
 		pthread_mutex_lock(&module_stdout_mutex);
 		ret = module_speak(text, text_len, msgtype);
@@ -532,7 +541,15 @@ static void cmd_quit(void)
 int module_process(int fd, int block)
 {
 	while (1) {
-		char *line = module_readline(fd, block);
+		char *line;
+
+		if (quit_requested) {
+			if (!speaking_sync)
+				cmd_quit();
+			return 0;
+		}
+
+		line = module_readline(fd, block);
 		if (line == NULL)
 			return -1;
 
@@ -571,8 +588,13 @@ int module_process(int fd, int block)
 
 		else if (!strcmp(line, "QUIT\n")) {
 			free(line);
-			cmd_quit();
-			fflush(stdout);
+			if (speaking_sync) {
+				/* The synthesizer is still running below us:
+				 * only close it once it has returned */
+				quit_requested = 1;
+				cmd_stop();
+			} else
+				cmd_quit();
 			return 0;
 		}
 

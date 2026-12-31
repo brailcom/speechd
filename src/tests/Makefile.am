@@ -62,13 +62,16 @@ check_PROGRAMS = \
 	clibrary3 \
 	connection_recovery \
 	long_message \
+	module_quit \
 	run_test \
 	spd_cancel_long_message \
 	spd_set_notifications_all
 
+TESTS = module_quit
+
 if pipewire_support
 check_PROGRAMS += pipewire-rate
-TESTS = pipewire-rate
+TESTS += pipewire-rate
 pipewire_rate_SOURCES = pipewire-rate.c
 pipewire_rate_CPPFLAGS = $(AM_CPPFLAGS) $(pipewire_CFLAGS)
 pipewire_rate_LDADD = $(pipewire_LIBS)
@@ -76,6 +79,11 @@ endif
 
 long_message_SOURCES = long_message.c
 long_message_LDADD = $(c_api)/libspeechd.la $(EXTRA_SOCKET_LIBS)
+
+module_quit_SOURCES = module_quit.c
+module_quit_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/src/modules \
+	-I$(top_srcdir)/src/common
+module_quit_LDADD = $(top_builddir)/src/modules/libspeechd_module.la
 
 addresses_SOURCES = addresses.c
 addresses_LDADD = $(c_api)/libspeechd.la $(GLIB_LIBS) $(EXTRA_SOCKET_LIBS)
